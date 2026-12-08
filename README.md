@@ -5,24 +5,41 @@ Zero installazione: `cysec` usa **solo** la libreria standard di Python 3.
 
 ## Contenuto
 
-- **`cysec`** — tool TUI web security (SQLi, XSS, Cmd Injection, LFI, SSRF, brute
-  force, decoder, port scan, recon, cookie/JWT, race/timing). Un file, stdlib pura.
+- **`cysec`** — 12 tool web security (sqli, xss, cmdi, lfi, ssrf, csrf, brute,
+  decode, scan, recon, cookie/JWT, race). Un file, stdlib pura, nessuna dipendenza.
 - **`hardening/`** — 18 script bash per gli esercizi di hardening su Debian 13
   (sudoers, SUID/SGID, systemd, PAM, GRUB, iptables, docker privesc, ...).
 
 ## Uso rapido
 
 ```bash
-# web solver (serve solo python3, gia' presente su Debian 13)
-chmod +x cysec && ./cysec
+chmod +x cysec                 # serve solo python3 (gia' su Debian 13)
+./cysec                        # menu interattivo
+./cysec sqli 'http://host/page?id=1'   # esecuzione diretta
+```
 
+Altri esempi diretti:
+
+```bash
+./cysec recon  http://host/
+./cysec lfi    'http://host/get?file=x' /etc/passwd
+./cysec scan   host 1-1024
+./cysec decode 'ZmxhZ3t...'
+```
+
+**Auto-FUZZ:** se l'URL ha dei parametri, i tool di injection iniettano da soli
+in ciascuno — funziona su esercizi nuovi senza modifiche. Per puntare un punto
+preciso (anche nei dati POST) metti il marcatore `FUZZ` a mano:
+`http://host/page?id=FUZZ`.
+
+```bash
 # hardening (uno script per esercizio, dalla home, con sudo)
 chmod +x hardening/*.sh
 ./hardening/03_find_suid.sh
 ```
 
-Nei tool di injection usa il marcatore `FUZZ` nel punto dell'URL/POST dove va il
-payload, es: `http://host/page?id=FUZZ`.
+Copre le categorie della prova pratica del corso: HTTP/recon, command injection,
+SQLi, file disclosure/SSRF, XSS/CSRF, Linux security e netfilter (hardening/).
 
 > Prima di provare gli script hardening sulla VM d'esame fai uno **snapshot
 > VirtualBox**: alcuni sono irreversibili (iptables, GRUB, permessi /var/log).
