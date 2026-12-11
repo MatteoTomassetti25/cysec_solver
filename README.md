@@ -29,14 +29,15 @@ Tool web mirati alle challenge consigliate:
 - **`jwt`** — decodifica un JWT e lo riforgia: `alg=none` o HS256 con chiave debole (Admin's secret).
 
 **`auto`** (basta l'URL) è l'ingresso consigliato: fa la ricognizione (header,
-cookie con i loro flag, form/CSRF, commenti e campi nascosti, `robots.txt` e
-path), poi stampa una **diagnosi** — ti dice la vulnerabilità probabile e **quale
-tool usare** (es. «cookie decodifica a `admin:false`: forgialo con `cookie`»,
-«form POST senza token: `req`/`csrf`», «parametri in query: `sqli`/`cmdi`/`lfi`»)
-— poi **prova da solo** gli attacchi ovvi (segue `robots.txt` e i path, forgia i
-cookie `false->true`/`user->admin` anche in base64, JWT `alg=none` con claim
-elevati, segue i redirect, inietta nei parametri della query) e **riporta le flag
-trovate**. Infine apre un **menu** per vedere i dettagli o lanciare il tool giusto a mano.
+cookie, form, commenti, e **scarica i file `.js`** cercando segreti/flag/chiavi),
+poi elenca gli **scenari** ordinati dal più probabile, ognuno con i **passi
+concreti** da seguire a mano (comandi `curl`/`./cysec` già pronti): logica lato
+client (JS/AES), cookie forgiabile, JWT, login SQLi/brute, injection sui
+parametri, XSS, redirect, `robots.txt`, spider. Gli scenari segnati `[auto]` li
+**prova da solo** (segue `robots.txt` e i path, forgia i cookie
+`false->true`/`user->admin` anche in base64, JWT `alg=none`, segue i redirect,
+inietta nei parametri) e **riporta le flag trovate**. In interattivo scegli un
+numero per tentare quello scenario, `a` per provarli tutti, `s` per salvare `solve.sh`.
 
 Dal menu puoi salvare **`solve.sh`**: lo script bash con tutti i comandi fatti,
 pronto da consegnare (all'esame Internet è consentito e il tool è tuo, quindi
