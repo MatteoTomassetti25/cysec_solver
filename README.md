@@ -5,8 +5,10 @@ Zero installazione: `cysec` usa **solo** la libreria standard di Python 3.
 
 ## Contenuto
 
-- **`cysec`** — 12 tool web security (sqli, xss, cmdi, lfi, ssrf, csrf, brute,
-  decode, scan, recon, cookie/JWT, race). Un file, stdlib pura, nessuna dipendenza.
+- **`cysec`** — tool di web security (auto, sqli, xss, cmdi, lfi, ssrf, csrf,
+  brute, redir, spider, req, jwt, cookie/JWT, race, decode, scan, recon). Un
+  file, stdlib pura, nessuna dipendenza. Pensato per le challenge web consigliate
+  su OliCyber (Rick Roller, Flags shop, Admin's secret, Cookie Monster, ...).
 - **`hardening/`** — 18 script bash per gli esercizi di hardening su Debian 13
   (sudoers, SUID/SGID, systemd, PAM, GRUB, iptables, docker privesc, ...).
 
@@ -18,6 +20,13 @@ chmod +x cysec                 # serve solo python3 (gia' su Debian 13)
 ./cysec http://host/           # analisi automatica: dai l'URL, ti da' tutto
 ./cysec sqli 'http://host/page?id=1'   # singolo tool
 ```
+
+Tool web mirati alle challenge consigliate:
+
+- **`redir`** — catena di redirect, ogni hop con status, `Location` e `Set-Cookie` (Rick Roller).
+- **`spider`** — segue i link same-origin e raccoglie commenti, campi nascosti e flag (Sito Vuoto, Curious George).
+- **`req`** — rimanda una richiesta con metodo, header, cookie e body a scelta: manipolazione di prezzo/ruolo (Flags shop, virtualBank, NFT gallery).
+- **`jwt`** — decodifica un JWT e lo riforgia: `alg=none` o HS256 con chiave debole (Admin's secret).
 
 **`auto`** (basta l'URL): header di sicurezza presenti/mancanti, cookie con i
 loro flag (Secure, HttpOnly, SameSite) e warning su quelli mancanti, decodifica
