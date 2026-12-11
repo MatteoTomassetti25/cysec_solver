@@ -15,8 +15,14 @@ Zero installazione: `cysec` usa **solo** la libreria standard di Python 3.
 ```bash
 chmod +x cysec                 # serve solo python3 (gia' su Debian 13)
 ./cysec                        # menu interattivo
-./cysec sqli 'http://host/page?id=1'   # esecuzione diretta
+./cysec http://host/           # analisi automatica: dai l'URL, ti da' tutto
+./cysec sqli 'http://host/page?id=1'   # singolo tool
 ```
+
+**`auto`** (basta l'URL): header di sicurezza presenti/mancanti, cookie con i
+loro flag (Secure, HttpOnly, SameSite) e warning su quelli mancanti, decodifica
+JWT/base64 del valore, sessione, form con metodo/campi e rilevazione token
+anti-CSRF, commenti e campi nascosti, path interessanti, flag nel body.
 
 Altri esempi diretti:
 

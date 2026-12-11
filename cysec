@@ -5,9 +5,12 @@ Zero installazione: SOLO libreria standard Python 3 (gia' presente su Debian 13)
 
 Uso:
     ./cysec                      menu interattivo
-    ./cysec <tool> <url> [...]   esecuzione diretta (piu' veloce)
+    ./cysec <url>                analisi automatica completa (header, cookie+flag,
+                                 sessione, form/CSRF, path, flag)
+    ./cysec <tool> <url> [...]   esecuzione diretta di un singolo tool
 
 Esempi:
+    ./cysec http://host/                        # auto: ti da' tutto
     ./cysec recon  http://host/
     ./cysec sqli   'http://host/page?id=1'      # auto-inietta nei parametri
     ./cysec lfi    'http://host/get?file=x' /etc/passwd
@@ -421,7 +424,142 @@ def t_race(url=None, data=None, n=None):
     # per finestre strettissime (single-packet attack) serve Turbo Intruder.
 
 
+SEC_HEADERS = {
+    "Strict-Transport-Security": "HSTS: forza HTTPS",
+    "Content-Security-Policy": "CSP: mitiga XSS/injection",
+    "X-Frame-Options": "anti-clickjacking",
+    "X-Content-Type-Options": "no MIME-sniffing (nosniff)",
+    "Referrer-Policy": "controllo Referer",
+    "Permissions-Policy": "limita le API del browser",
+}
+
+
+def _cookie_flags(c):
+    """Analizza i flag di un cookie dal cookiejar e segnala quelli mancanti."""
+    http_only = c.has_nonstandard_attr("HttpOnly") or c.has_nonstandard_attr("httponly")
+    samesite = c.get_nonstandard_attr("SameSite") or c.get_nonstandard_attr("samesite")
+    print(f"  - {c.name} = {c.value}")
+    attrs = [
+        ("Secure", c.secure, "cookie inviato anche in chiaro (HTTP)"),
+        ("HttpOnly", http_only, "leggibile da JavaScript -> furto via XSS"),
+        ("SameSite", bool(samesite), "nessuna protezione CSRF dal browser"),
+    ]
+    for name, present, risk in attrs:
+        if present:
+            extra = f"={samesite}" if name == "SameSite" and samesite else ""
+            print(f"      [OK]      {name}{extra}")
+        else:
+            print(f"      [MANCA]   {name}  -> {risk}")
+    meta = []
+    if c.domain:
+        meta.append(f"Domain={c.domain}")
+    if c.path and c.path != "/":
+        meta.append(f"Path={c.path}")
+    if c.expires:
+        meta.append(f"Expires={time.strftime('%Y-%m-%d %H:%M', time.gmtime(c.expires))}")
+    else:
+        meta.append("sessione (scade a chiusura browser)")
+    print(f"      {'  '.join(meta)}")
+    # decodifica il valore: JWT o base64
+    if re.match(r'^[\w-]+\.[\w-]+\.', c.value):
+        _show_jwt(c.value, "      ")
+    else:
+        try:
+            dec = b64d(c.value).decode("utf-8", "replace")
+            if dec and all(ch in string.printable for ch in dec):
+                print(f"      base64 -> {dec}")
+        except Exception:
+            pass
+
+
+def t_auto(url=None):
+    """Analisi automatica completa da URL: header, cookie+flag, sessione, form/CSRF, path, flag."""
+    url = url if url is not None else ask("URL: ")
+    if not re.match(r'^https?://', url):
+        url = "http://" + url
+    _cj.clear()
+    s, h, b, el = http(url)
+    if s is None:
+        print(f"[-] richiesta fallita: {b}")
+        return
+    print(f"=== {url}")
+    print(f"[{s}]  {len(b)} byte  {el:.2f}s")
+
+    print("\n-- Server / tecnologia --")
+    for k in ("Server", "X-Powered-By", "Via", "X-AspNet-Version", "Location", "WWW-Authenticate"):
+        if k in h:
+            print(f"  {k}: {h[k]}")
+
+    print("\n-- Header di sicurezza --")
+    for k, desc in SEC_HEADERS.items():
+        if k in h:
+            print(f"  [OK]    {k}: {h[k]}")
+        else:
+            print(f"  [MANCA] {k}  ({desc})")
+
+    print("\n-- Cookie / sessione --")
+    if len(_cj):
+        for c in _cj:
+            _cookie_flags(c)
+    else:
+        print("  (nessun cookie impostato)")
+
+    print("\n-- Form --")
+    forms = re.findall(r'<form\b[^>]*>(.*?)</form>', b, re.I | re.S)
+    raw_forms = re.findall(r'<form\b[^>]*>', b, re.I)
+    if not forms:
+        print("  (nessun form)")
+    for tag, inner in zip(raw_forms, forms):
+        m_act = re.search(r'action=["\']([^"\']*)["\']', tag, re.I)
+        m_met = re.search(r'method=["\']([^"\']*)["\']', tag, re.I)
+        action = m_act.group(1) if m_act else "(stessa pagina)"
+        method = (m_met.group(1) if m_met else "GET").upper()
+        print(f"  {method} {action}")
+        for inp in re.findall(r'<(?:input|textarea|select)\b[^>]*>', inner, re.I):
+            m_n = re.search(r'name=["\']([^"\']*)["\']', inp, re.I)
+            m_t = re.search(r'type=["\']([^"\']*)["\']', inp, re.I)
+            if m_n:
+                print(f"      {m_n.group(1)} ({m_t.group(1) if m_t else 'text'})")
+        if re.search(r'name=["\'][^"\']*(csrf|token|authenticity|nonce)[^"\']*["\']', inner, re.I):
+            print("      [token anti-CSRF presente]")
+        elif method == "POST":
+            print("      [nessun token anti-CSRF -> possibile CSRF]")
+
+    print("\n-- Commenti / campi nascosti --")
+    found = False
+    for c in re.findall(r'<!--(.*?)-->', b, re.S):
+        print(f"  <!--{c.strip()[:120]}-->")
+        found = True
+    for hid in re.findall(r'<input[^>]*type=["\']hidden["\'][^>]*>', b, re.I):
+        print(f"  {hid}")
+        found = True
+    if not found:
+        print("  (niente)")
+
+    print("\n-- Path interessanti --")
+    base = url if url.endswith("/") else url + "/"
+    hit = False
+    for p in ["robots.txt", "sitemap.xml", ".git/HEAD", ".env", "flag", "flag.txt",
+              "admin", "backup", "index.php.bak", "login"]:
+        full = urllib.parse.urljoin(base, p)
+        ss, _, bb, _ = http(full)
+        if ss and ss not in (404, None):
+            print(f"  [{ss}] {full}")
+            show_flag(bb)
+            hit = True
+    if not hit:
+        print("  (niente di evidente)")
+    _, oh, _, _ = http(url, method="OPTIONS")
+    if "Allow" in oh:
+        print(f"  Metodi (OPTIONS): {oh['Allow']}")
+
+    print("\n-- Flag --")
+    if not show_flag(b):
+        print("  (nessuna flag diretta nel body: guarda header, cookie e path sopra)")
+
+
 TOOLS = [
+    ("auto", "Analisi automatica completa (URL -> tutto)", t_auto),
     ("sqli", "SQL Injection", t_sqli),
     ("xss", "XSS riflessa", t_xss),
     ("cmdi", "Command Injection", t_cmdi),
@@ -465,6 +603,10 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) > 1:
             name = sys.argv[1]
+            # se il 1o argomento e' un URL (o host), analisi automatica diretta
+            if name not in CLI and (re.match(r'^https?://', name) or "." in name or ":" in name):
+                t_auto(name)
+                sys.exit(0)
             fn = CLI.get(name)
             if not fn:
                 usage()
