@@ -31,13 +31,17 @@ Tool web mirati alle challenge consigliate:
 **`auto`** (basta l'URL) è l'ingresso consigliato: fa la ricognizione (header,
 cookie, form, commenti, e **scarica i file `.js`** cercando segreti/flag/chiavi),
 poi elenca gli **scenari** ordinati dal più probabile, ognuno con i **passi
-concreti** da seguire a mano (comandi `curl`/`./cysec` già pronti): logica lato
-client (JS/AES), cookie forgiabile, JWT, login SQLi/brute, injection sui
-parametri, XSS, redirect, `robots.txt`, spider. Gli scenari segnati `[auto]` li
-**prova da solo** (segue `robots.txt` e i path, forgia i cookie
-`false->true`/`user->admin` anche in base64, JWT `alg=none`, segue i redirect,
-inietta nei parametri) e **riporta le flag trovate**. In interattivo scegli un
-numero per tentare quello scenario, `a` per provarli tutti, `s` per salvare `solve.sh`.
+concreti** da seguire a mano (comandi `curl`/`./cysec` già pronti): flag in
+chiaro, **flag spezzata** in HTML/JS/CSS, logica lato client (JS/AES, con
+chiave+cifrato+comando pronto), cookie forgiabile, **cookie deciso dal client
+(JS)**, JWT, login SQLi/brute, injection sui parametri, XSS, **link/endpoint
+interni**, redirect, `robots.txt`, spider. Gli scenari segnati `[auto]` li
+**prova da solo** (robots+path, forgia i cookie `false->true`/`user->admin`
+anche in base64, JWT `alg=none`, **bypass SQLi sul login**, segue i
+**link/endpoint senza redirect** per pescare la flag prima del 302, **scrive i
+cookie impostati dal JS** con valori vincenti, segue i redirect, inietta nei
+parametri) e **riporta le flag trovate**. In interattivo scegli un numero per
+tentare quello scenario, `a` per provarli tutti, `s` per salvare `solve.sh`.
 
 Dal menu puoi salvare **`solve.sh`**: lo script bash con tutti i comandi fatti,
 pronto da consegnare (all'esame Internet è consentito e il tool è tuo, quindi
