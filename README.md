@@ -46,8 +46,10 @@ per singola challenge. Tre fasi:
    sui parametri. Si ferma alla prima flag.
 
 Quello che non è automatizzabile (crypto lato client, logica multi-step) finisce
-in una **guida** che elenca gli input e, per ogni tecnica, cosa provare a mano —
-incluso il comando `AES_decrypt(...)` già pronto quando trova chiave e cifrato.
+in una **guida passo per passo**: una lista numerata di cose da fare, costruita
+solo su ciò che è stato trovato, ognuna con il **comando già pronto** da
+incollare (incluso `AES_decrypt(...)` quando trova chiave e cifrato). Gli
+attacchi restano sempre **same-origin** (mai verso CDN/host esterni).
 In interattivo: `a` riprova gli attacchi, `s` salva **`solve.sh`**, `t` mostra i
 **comandi `curl` equivalenti**. All'esame Internet è consentito e il tool è tuo
 (usabile); vietata solo l'AI/chatbot.
