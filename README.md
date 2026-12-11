@@ -45,11 +45,14 @@ per singola challenge. Tre fasi:
    login + payload sui parametri), *JWT* (`alg=none`), *LFI/command injection*
    sui parametri. Si ferma alla prima flag.
 
-Quello che non è automatizzabile (crypto lato client, logica multi-step) finisce
-in una **guida passo per passo**: una lista numerata di cose da fare, costruita
-solo su ciò che è stato trovato, ognuna con il **comando già pronto** da
-incollare (incluso `AES_decrypt(...)` quando trova chiave e cifrato). Gli
-attacchi restano sempre **same-origin** (mai verso CDN/host esterni).
+Quando l'auto non chiude (crypto lato client, logica multi-step) compare un
+**menu di alternative** numerato, costruito solo su ciò che è stato trovato.
+Scrivi il **numero** di un'alternativa e si apre il suo **passo‑per‑passo**
+diviso in due: **`[Da terminale]`** (comandi `curl`/`./cysec` già pronti) e
+**`[Da Chrome: F12]`** (dove cliccare negli Strumenti per sviluppatori:
+Application→Cookies, Network→Edit and Resend, Console per `AES_decrypt(...)`,
+Sources, Elements…). Gli attacchi restano sempre **same-origin** (mai verso
+CDN/host esterni).
 In interattivo: `a` riprova gli attacchi, `s` salva **`solve.sh`**, `t` mostra i
 **comandi `curl` equivalenti**. All'esame Internet è consentito e il tool è tuo
 (usabile); vietata solo l'AI/chatbot.
