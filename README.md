@@ -28,25 +28,31 @@ Tool web mirati alle challenge consigliate:
 - **`req`** — rimanda una richiesta con metodo, header, cookie e body a scelta: manipolazione di prezzo/ruolo (Flags shop, virtualBank, NFT gallery).
 - **`jwt`** — decodifica un JWT e lo riforgia: `alg=none` o HS256 con chiave debole (Admin's secret).
 
-**`auto`** (basta l'URL) è l'ingresso consigliato: fa la ricognizione (header,
-cookie, form, commenti, e **scarica i file `.js`** cercando segreti/flag/chiavi),
-poi elenca gli **scenari** ordinati dal più probabile, ognuno con i **passi
-concreti** da seguire a mano (comandi `curl`/`./cysec` già pronti): flag in
-chiaro, **flag spezzata** in HTML/JS/CSS, logica lato client (JS/AES, con
-chiave+cifrato+comando pronto), cookie forgiabile, **cookie deciso dal client
-(JS)**, JWT, login SQLi/brute, injection sui parametri, XSS, **link/endpoint
-interni**, redirect, `robots.txt`, spider. Gli scenari segnati `[auto]` li
-**prova da solo** (robots+path, forgia i cookie `false->true`/`user->admin`
-anche in base64, JWT `alg=none`, **bypass SQLi sul login**, segue i
-**link/endpoint senza redirect** per pescare la flag prima del 302, **scrive i
-cookie impostati dal JS** con valori vincenti, segue i redirect, inietta nei
-parametri) e **riporta le flag trovate**. In interattivo scegli un numero per
-tentare quello scenario, `a` per provarli tutti, `s` per salvare `solve.sh`.
+**`auto`** (basta l'URL) è l'ingresso consigliato e lavora **per tipologia**, non
+per singola challenge. Tre fasi:
 
-Dal menu puoi salvare **`solve.sh`**: lo script bash con tutti i comandi fatti,
-pronto da consegnare (all'esame Internet è consentito e il tool è tuo, quindi
-usabile; vietata solo l'AI/chatbot). Ogni tool mostra anche i **comandi `curl`
-equivalenti** a ogni richiesta, per rifare l'esercizio a mano.
+1. **Discovery (`crawl`)** — visita le risorse same-origin (link, `src`,
+   `action`, `robots.txt` e i suoi path, destinazioni dei 3xx) **senza seguire i
+   redirect** (così pesca la flag mostrata *prima* di un 302) e scansiona ogni
+   corpo **e header** per flag intere e **frammenti** (flag spezzata in
+   HTML/JS/CSS).
+2. **Inventario** — censisce **tutti gli input controllabili** trovati: cookie
+   (dal server e quelli impostati dal JS), parametri di query, campi dei form
+   (anche `hidden`), e i segreti/chiavi/cifrati dentro il JS.
+3. **Attacchi per tecnica** — ogni tecnica agisce in modo **uniforme su tutto
+   l'inventario**: *access control* (eleva ogni cookie/campo/parametro:
+   `false->true`, numero->max, `->admin`, anche in base64), *SQLi* (bypass sui
+   login + payload sui parametri), *JWT* (`alg=none`), *LFI/command injection*
+   sui parametri. Si ferma alla prima flag.
+
+Quello che non è automatizzabile (crypto lato client, logica multi-step) finisce
+in una **guida** che elenca gli input e, per ogni tecnica, cosa provare a mano —
+incluso il comando `AES_decrypt(...)` già pronto quando trova chiave e cifrato.
+In interattivo: `a` riprova gli attacchi, `s` salva **`solve.sh`**, `t` mostra i
+**comandi `curl` equivalenti**. All'esame Internet è consentito e il tool è tuo
+(usabile); vietata solo l'AI/chatbot.
+
+Check delle funzioni pure (senza rete): `python3 test_cysec.py`.
 
 **`harden`** — cheat-sheet dei comandi Linux di hardening (permessi/SUID, utenti,
 SSH, netfilter, servizi, sysctl, log) per i 2 esercizi di sistema; `./cysec harden ssh`
