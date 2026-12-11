@@ -23,6 +23,7 @@ a mano (anche nei dati POST) per puntare un punto preciso.
 """
 
 import re
+import ssl
 import sys
 import json
 import time
@@ -46,7 +47,13 @@ ROT13 = str.maketrans(
 )
 
 _cj = http.cookiejar.CookieJar()
-OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cj))
+# i server delle challenge usano spesso certificati self-signed: non verificare TLS
+_CTX = ssl.create_default_context()
+_CTX.check_hostname = False
+_CTX.verify_mode = ssl.CERT_NONE
+OPENER = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(_cj),
+    urllib.request.HTTPSHandler(context=_CTX))
 
 
 def http(url, data=None, method=None, headers=None, timeout=15):
@@ -336,10 +343,10 @@ def t_recon(url=None):
     """Recon/info-disclosure: header, cookie, commenti, path, metodi (challenge facili)."""
     url = url if url is not None else ask("URL: ")
     s, h, b, _ = http(url)
-    print(f"[{s}] header rilevanti:")
-    for k in ("Server", "X-Powered-By", "Location", "Set-Cookie", "WWW-Authenticate"):
-        if k in h:
-            print(f"  {k}: {h[k]}")
+    print(f"[{s}] header di risposta:")
+    for k, v in h.items():
+        print(f"  {k}: {v}")
+    show_flag(" ".join(f"{k}: {v}" for k, v in h.items()))
     for c in re.findall(r'<!--(.*?)-->', b, re.S):
         print(f"  commento: <!--{c.strip()}-->")
     for hid in re.findall(r'<input[^>]*type=["\']hidden["\'][^>]*>', b, re.I):
@@ -432,7 +439,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 _NOREDIR = urllib.request.build_opener(
-    urllib.request.HTTPCookieProcessor(_cj), _NoRedirect)
+    urllib.request.HTTPCookieProcessor(_cj), _NoRedirect,
+    urllib.request.HTTPSHandler(context=_CTX))
 
 
 def t_redir(url=None):
@@ -627,10 +635,11 @@ def t_auto(url=None):
     print(f"=== {url}")
     print(f"[{s}]  {len(b)} byte  {el:.2f}s")
 
-    print("\n-- Server / tecnologia --")
-    for k in ("Server", "X-Powered-By", "Via", "X-AspNet-Version", "Location", "WWW-Authenticate"):
-        if k in h:
-            print(f"  {k}: {h[k]}")
+    print("\n-- Tutti gli header di risposta --")
+    for k, v in h.items():
+        print(f"  {k}: {v}")
+    # molte challenge (Headache) mettono la flag o un indizio in un header
+    show_flag(" ".join(f"{k}: {v}" for k, v in h.items()))
 
     print("\n-- Header di sicurezza --")
     for k, desc in SEC_HEADERS.items():
