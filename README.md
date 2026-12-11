@@ -5,8 +5,10 @@ Zero installazione: `cysec` usa **solo** la libreria standard di Python 3.
 
 ## Contenuto
 
-- **`cysec`** — 12 tool web security (sqli, xss, cmdi, lfi, ssrf, csrf, brute,
-  decode, scan, recon, cookie/JWT, race). Un file, stdlib pura, nessuna dipendenza.
+- **`cysec`** — tool di web security (auto, sqli, xss, cmdi, lfi, ssrf, csrf,
+  brute, redir, spider, req, jwt, cookie/JWT, race, decode, scan, recon). Un
+  file, stdlib pura, nessuna dipendenza. Pensato per le challenge web consigliate
+  su OliCyber (Rick Roller, Flags shop, Admin's secret, Cookie Monster, ...).
 - **`hardening/`** — 18 script bash per gli esercizi di hardening su Debian 13
   (sudoers, SUID/SGID, systemd, PAM, GRUB, iptables, docker privesc, ...).
 
@@ -15,8 +17,48 @@ Zero installazione: `cysec` usa **solo** la libreria standard di Python 3.
 ```bash
 chmod +x cysec                 # serve solo python3 (gia' su Debian 13)
 ./cysec                        # menu interattivo
-./cysec sqli 'http://host/page?id=1'   # esecuzione diretta
+./cysec http://host/           # analisi automatica: dai l'URL, ti da' tutto
+./cysec sqli 'http://host/page?id=1'   # singolo tool
 ```
+
+Tool web mirati alle challenge consigliate:
+
+- **`redir`** — catena di redirect, ogni hop con status, `Location` e `Set-Cookie` (Rick Roller).
+- **`spider`** — segue i link same-origin e raccoglie commenti, campi nascosti e flag (Sito Vuoto, Curious George).
+- **`req`** — rimanda una richiesta con metodo, header, cookie e body a scelta: manipolazione di prezzo/ruolo (Flags shop, virtualBank, NFT gallery).
+- **`jwt`** — decodifica un JWT e lo riforgia: `alg=none` o HS256 con chiave debole (Admin's secret).
+
+**`auto`** (basta l'URL) è l'ingresso consigliato e lavora **per tipologia**, non
+per singola challenge. Tre fasi:
+
+1. **Discovery (`crawl`)** — visita le risorse same-origin (link, `src`,
+   `action`, `robots.txt` e i suoi path, destinazioni dei 3xx) **senza seguire i
+   redirect** (così pesca la flag mostrata *prima* di un 302) e scansiona ogni
+   corpo **e header** per flag intere e **frammenti** (flag spezzata in
+   HTML/JS/CSS).
+2. **Inventario** — censisce **tutti gli input controllabili** trovati: cookie
+   (dal server e quelli impostati dal JS), parametri di query, campi dei form
+   (anche `hidden`), e i segreti/chiavi/cifrati dentro il JS.
+3. **Attacchi per tecnica** — ogni tecnica agisce in modo **uniforme su tutto
+   l'inventario**: *access control* (eleva ogni cookie/campo/parametro:
+   `false->true`, numero->max, `->admin`, anche in base64), *SQLi* (bypass sui
+   login + payload sui parametri), *JWT* (`alg=none`), *LFI/command injection*
+   sui parametri. Si ferma alla prima flag.
+
+Quello che non è automatizzabile (crypto lato client, logica multi-step) finisce
+in una **guida passo per passo**: una lista numerata di cose da fare, costruita
+solo su ciò che è stato trovato, ognuna con il **comando già pronto** da
+incollare (incluso `AES_decrypt(...)` quando trova chiave e cifrato). Gli
+attacchi restano sempre **same-origin** (mai verso CDN/host esterni).
+In interattivo: `a` riprova gli attacchi, `s` salva **`solve.sh`**, `t` mostra i
+**comandi `curl` equivalenti**. All'esame Internet è consentito e il tool è tuo
+(usabile); vietata solo l'AI/chatbot.
+
+Check delle funzioni pure (senza rete): `python3 test_cysec.py`.
+
+**`harden`** — cheat-sheet dei comandi Linux di hardening (permessi/SUID, utenti,
+SSH, netfilter, servizi, sysctl, log) per i 2 esercizi di sistema; `./cysec harden ssh`
+filtra per argomento.
 
 Altri esempi diretti:
 
