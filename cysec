@@ -4,18 +4,20 @@ CySec Exam Solver - risolutore TUI per esercizi di web security (tipo Olicyber).
 Zero installazione: SOLO libreria standard Python 3 (gia' presente su Debian 13).
 
 Uso:
-    ./cysec                      menu interattivo
-    ./cysec <url>                analisi automatica completa (header, cookie+flag,
-                                 sessione, form/CSRF, path, flag)
+    ./cysec                      menu (tool raggruppati per categoria, con 'quando usarlo')
+    ./cysec <url>                analisi guidata: ricognizione + DIAGNOSI (ti dice la
+                                 vulnerabilita' probabile e quale tool usare) + menu
     ./cysec <tool> <url> [...]   esecuzione diretta di un singolo tool
 
+Dal menu di analisi puoi salvare 'solve.sh': lo script bash con i comandi fatti,
+pronto da consegnare all'esame (deliverable richiesto).
+
 Esempi:
-    ./cysec http://host/                        # auto: ti da' tutto
-    ./cysec recon  http://host/
+    ./cysec http://host/                        # analisi guidata + diagnosi
     ./cysec sqli   'http://host/page?id=1'      # auto-inietta nei parametri
     ./cysec lfi    'http://host/get?file=x' /etc/passwd
-    ./cysec decode ZmxhZ3t...
-    ./cysec scan   host
+    ./cysec jwt    eyJ...                        # decodifica/riforgia un token
+    ./cysec harden ssh                          # cheat-sheet hardening (esercizi di sistema)
 
 Auto-FUZZ: se l'URL non contiene il marcatore FUZZ, i tool di injection lo
 inseriscono da soli in OGNI parametro della query. Puoi comunque mettere FUZZ
@@ -84,6 +86,85 @@ def dump_trace():
         print(f"  # {note}")
         print(f"  {cmd}")
     TRACE.clear()
+
+
+def save_script(path="solve.sh"):
+    """Scrive i comandi fatti finora in uno script bash consegnabile all'esame."""
+    if not TRACE:
+        print("  (nessun comando ancora: fai prima un'analisi)")
+        return
+    with open(path, "w") as f:
+        f.write("#!/bin/bash\n# soluzione generata da cysec: riproduce i passi fatti\n\n")
+        for note, cmd in TRACE:
+            f.write(f"# {note}\n{cmd}\n\n")
+    import os
+    os.chmod(path, 0o755)
+    print(f"  [ok] scritto ./{path} ({len(TRACE)} comandi) — pronto da consegnare")
+
+
+def _diagnosi(url, s, h, b):
+    """Dalla ricognizione tira fuori il passo probabile e il tool da usare."""
+    print("-- Diagnosi / prossimi passi --")
+    sugg = []
+    hdr_txt = " ".join(f"{k}: {v}" for k, v in h.items())
+    if FLAG_RE.search(b) or FLAG_RE.search(hdr_txt):
+        sugg.append("Flag gia' visibile qui sopra: copiala.")
+    if (s and 300 <= s < 400) or "Location" in h:
+        sugg.append("ti reindirizza (3xx): usa 'redir' per vedere ogni hop.")
+    for c in _cj:
+        v = c.value or ""
+        if v.count(".") >= 2 and v.startswith("eyJ"):
+            sugg.append(f"cookie '{c.name}' e' un JWT: usa 'jwt' per riforgiarlo.")
+        else:
+            try:
+                dec = b64d(v).decode("utf-8")
+            except Exception:
+                dec = ""
+            if dec and dec.isprintable() and re.search(r'(?i)admin|false|true|role|user|:', dec):
+                sugg.append(f"cookie '{c.name}' decodifica a '{dec[:40]}': forgialo con 'cookie'.")
+    forms = re.findall(r'<form\b[^>]*>(.*?)</form>', b, re.I | re.S)
+    raw = re.findall(r'<form\b[^>]*>', b, re.I)
+    for tag, inner in zip(raw, forms):
+        is_post = re.search(r'method=["\']?post', tag, re.I)
+        has_pw = re.search(r'type=["\']password', inner, re.I)
+        has_tok = re.search(r'(csrf|token|authenticity|nonce)', inner, re.I)
+        if has_pw:
+            sugg.append("form di login: prova 'sqli' (bypass) o 'brute'.")
+        if is_post and not has_tok:
+            sugg.append("form POST senza token anti-CSRF: 'req' per manometterlo o 'csrf'.")
+    q = urllib.parse.urlsplit(url).query
+    if q:
+        sugg.append(f"parametri in query ({q[:40]}): injection con 'sqli'/'cmdi'/'lfi' (auto-FUZZ), o 'req'.")
+        for _, val in urllib.parse.parse_qsl(q):
+            if val and val in b:
+                sugg.append("un parametro torna nella pagina: possibile 'xss'.")
+                break
+    if re.search(r'<!--|type=["\']hidden', b, re.I):
+        sugg.append("ci sono commenti/campi nascosti: aprili dal menu (indizi).")
+    if not sugg:
+        sugg.append("poco di evidente: prova 'spider' (link nascosti) e robots.txt dal menu.")
+    for x in dict.fromkeys(sugg):  # dedup mantenendo l'ordine
+        print(f"  * {x}")
+
+
+def _robots(base):
+    """Legge robots.txt, lo stampa e SEGUE i path elencati (Disallow/Allow/Sitemap):
+    e' li' che molte challenge nascondono la flag."""
+    full = urllib.parse.urljoin(base, "robots.txt")
+    s, _, b, _ = http(full, note="robots.txt (spesso elenca path nascosti)")
+    if not s or s in (404, None):
+        return
+    print(f"  [{s}] {full}")
+    for line in b.splitlines():
+        if line.strip():
+            print(f"      {line}")
+    show_flag(b)
+    paths = re.findall(r'(?im)^\s*(?:Disallow|Allow|Sitemap)\s*:\s*(\S+)', b)
+    for p in dict.fromkeys(paths):  # dedup, mantiene l'ordine
+        u = urllib.parse.urljoin(base, p)
+        ss, _, bb, _ = http(u, note="path preso da robots.txt")
+        print(f"  [{ss}] {u}")
+        show_flag(bb)
 
 
 def http(url, data=None, method=None, headers=None, timeout=15, note=None):
@@ -385,7 +466,8 @@ def t_recon(url=None):
     for hid in re.findall(r'<input[^>]*type=["\']hidden["\'][^>]*>', b, re.I):
         print(f"  hidden: {hid}")
     base = url if url.endswith("/") else url + "/"
-    for p in ["robots.txt", "sitemap.xml", ".git/HEAD", ".env", "flag", "flag.txt",
+    _robots(base)
+    for p in ["sitemap.xml", ".git/HEAD", ".env", "flag", "flag.txt",
               "admin", "backup", "index.php.bak"]:
         full = urllib.parse.urljoin(base, p)
         ss, _, bb, _ = http(full, note="provo un path comune (non-404 = esiste)")
@@ -655,40 +737,33 @@ def _cookie_flags(c):
             pass
 
 
-def t_auto(url=None):
-    """Analisi automatica completa da URL: header, cookie+flag, sessione, form/CSRF, path, flag."""
-    url = url if url is not None else ask("URL: ")
-    if not re.match(r'^https?://', url):
-        url = "http://" + url
-    _cj.clear()
-    s, h, b, el = http(url, note="pagina principale: header, cookie, form, flag")
-    if s is None:
-        print(f"[-] richiesta fallita: {b}")
-        return
-    print(f"=== {url}")
-    print(f"[{s}]  {len(b)} byte  {el:.2f}s")
-
-    print("\n-- Tutti gli header di risposta --")
+def _sec_headers(h):
+    print("-- Tutti gli header di risposta --")
     for k, v in h.items():
         print(f"  {k}: {v}")
-    # molte challenge (Headache) mettono la flag o un indizio in un header
     show_flag(" ".join(f"{k}: {v}" for k, v in h.items()))
 
-    print("\n-- Header di sicurezza --")
+
+def _sec_security(h):
+    print("-- Header di sicurezza --")
     for k, desc in SEC_HEADERS.items():
         if k in h:
             print(f"  [OK]    {k}: {h[k]}")
         else:
             print(f"  [MANCA] {k}  ({desc})")
 
-    print("\n-- Cookie / sessione --")
+
+def _sec_cookies():
+    print("-- Cookie / sessione --")
     if len(_cj):
         for c in _cj:
             _cookie_flags(c)
     else:
         print("  (nessun cookie impostato)")
 
-    print("\n-- Form --")
+
+def _sec_forms(b):
+    print("-- Form --")
     forms = re.findall(r'<form\b[^>]*>(.*?)</form>', b, re.I | re.S)
     raw_forms = re.findall(r'<form\b[^>]*>', b, re.I)
     if not forms:
@@ -709,7 +784,9 @@ def t_auto(url=None):
         elif method == "POST":
             print("      [nessun token anti-CSRF -> possibile CSRF]")
 
-    print("\n-- Commenti / campi nascosti --")
+
+def _sec_hidden(b):
+    print("-- Commenti / campi nascosti --")
     found = False
     for c in re.findall(r'<!--(.*?)-->', b, re.S):
         print(f"  <!--{c.strip()[:120]}-->")
@@ -720,10 +797,13 @@ def t_auto(url=None):
     if not found:
         print("  (niente)")
 
-    print("\n-- Path interessanti --")
+
+def _sec_paths(url):
+    print("-- Path interessanti --")
     base = url if url.endswith("/") else url + "/"
+    _robots(base)
     hit = False
-    for p in ["robots.txt", "sitemap.xml", ".git/HEAD", ".env", "flag", "flag.txt",
+    for p in ["sitemap.xml", ".git/HEAD", ".env", "flag", "flag.txt",
               "admin", "backup", "index.php.bak", "login"]:
         full = urllib.parse.urljoin(base, p)
         ss, _, bb, _ = http(full)
@@ -732,14 +812,144 @@ def t_auto(url=None):
             show_flag(bb)
             hit = True
     if not hit:
-        print("  (niente di evidente)")
+        print("  (altri path comuni: niente)")
     _, oh, _, _ = http(url, method="OPTIONS")
     if "Allow" in oh:
         print(f"  Metodi (OPTIONS): {oh['Allow']}")
 
-    print("\n-- Flag --")
-    if not show_flag(b):
-        print("  (nessuna flag diretta nel body: guarda header, cookie e path sopra)")
+
+def t_auto(url=None):
+    """Analizza un URL e apre un menu per scegliere cosa vedere o quale passo fare."""
+    url = url if url is not None else ask("URL: ")
+    if not re.match(r'^https?://', url):
+        url = "http://" + url
+    _cj.clear()
+    s, h, b, el = http(url, note="pagina principale: header, cookie, form, flag")
+    if s is None:
+        print(f"[-] richiesta fallita: {b}")
+        return
+
+    # riepilogo compatto: solo l'essenziale, il resto a richiesta dal menu
+    flags = set(FLAG_RE.findall(b)) | set(FLAG_RE.findall(
+        " ".join(f"{k}: {v}" for k, v in h.items())))
+    miss = sum(1 for k in SEC_HEADERS if k not in h)
+    nforms = len(re.findall(r'<form\b', b, re.I))
+    ncom = len(re.findall(r'<!--', b))
+    nhid = len(re.findall(r'type=["\']hidden["\']', b, re.I))
+    print(f"\n=== {url}")
+    print(f"[{s}] {len(b)} byte {el:.2f}s"
+          + (f" | server: {h['Server']}" if "Server" in h else ""))
+    print(f"cookie: {len(_cj)} | header: {len(h)} ({miss} sec mancanti)"
+          f" | form: {nforms} | commenti: {ncom} | hidden: {nhid}")
+    for f in flags:
+        print(f"  [FLAG] {f}")
+
+    print()
+    _diagnosi(url, s, h, b)
+
+    # (etichetta, azione). Le prime sono viste sui dati gia' raccolti,
+    # le ultime lanciano i tool mirati che fanno nuove richieste.
+    items = [
+        ("Header completi", lambda: _sec_headers(h)),
+        ("Header di sicurezza", lambda: _sec_security(h)),
+        ("Cookie / sessione", _sec_cookies),
+        ("Form trovati", lambda: _sec_forms(b)),
+        ("Commenti e campi nascosti", lambda: _sec_hidden(b)),
+        ("robots.txt e path nascosti", lambda: _sec_paths(url)),
+        ("Flag nel body", lambda: (show_flag(b) or print("  (niente nel body)"))),
+        ("Segui i redirect", lambda: t_redir(url)),
+        ("Spider del sito", lambda: t_spider(url)),
+        ("Invia/ritenta una richiesta (tamper)", lambda: t_req(None, url)),
+        ("Decodifica/riforgia un JWT", lambda: t_jwt()),
+        ("Mostra i comandi curl finora", dump_trace),
+        ("Salva lo script bash (solve.sh) da consegnare", save_script),
+    ]
+
+    if not sys.stdin.isatty():  # output non interattivo (pipe/file): stampa tutto
+        for _, fn in items[:7]:
+            print()
+            fn()
+        return
+
+    while True:
+        print("\n--- Cosa vuoi fare? ---")
+        for i, (label, _) in enumerate(items, 1):
+            print(f"  {i:>2}. {label}")
+        print("   0. Esci")
+        c = ask("auto> ")
+        if c in ("0", ""):
+            break
+        if c.isdigit() and 1 <= int(c) <= len(items):
+            print()
+            try:
+                items[int(c) - 1][1]()
+            except (KeyboardInterrupt, EOFError):
+                print("\n(interrotto)")
+        else:
+            print("scelta non valida")
+
+
+HARDEN = {
+    "permessi & SUID": [
+        ("find / -perm -4000 -type f 2>/dev/null", "binari SUID (candidati a privesc)"),
+        ("find / -perm -2000 -type f 2>/dev/null", "binari SGID"),
+        ("find / -perm -0002 -type f -not -path '/proc/*' 2>/dev/null", "file scrivibili da tutti"),
+        ("chmod u-s <file>", "togli il bit SUID da un binario pericoloso"),
+        ("chmod o-w <file>", "togli la scrittura agli 'altri'"),
+        ("find / \\( -nouser -o -nogroup \\) 2>/dev/null", "file senza proprietario"),
+    ],
+    "utenti & password": [
+        ("awk -F: '($3==0){print $1}' /etc/passwd", "account con UID 0 (solo root dovrebbe)"),
+        ("awk -F: '($2==\"\"){print $1}' /etc/shadow", "account senza password"),
+        ("passwd -l <user>", "blocca un account"),
+        ("usermod -s /usr/sbin/nologin <user>", "nega la shell a un account di servizio"),
+        ("chage -M 90 <user>", "scadenza password a 90 giorni"),
+    ],
+    "SSH (/etc/ssh/sshd_config)": [
+        ("PermitRootLogin no", "niente login diretto di root"),
+        ("PasswordAuthentication no", "solo chiavi, no password"),
+        ("PermitEmptyPasswords no", "vieta password vuote"),
+        ("systemctl restart ssh", "applica le modifiche"),
+    ],
+    "firewall (netfilter/iptables)": [
+        ("iptables -P INPUT DROP; iptables -P FORWARD DROP", "policy di default: nega"),
+        ("iptables -A INPUT -i lo -j ACCEPT", "permetti il loopback"),
+        ("iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT", "permetti le risposte"),
+        ("iptables -A INPUT -p tcp --dport 22 -j ACCEPT", "permetti SSH in ingresso"),
+        ("iptables -L -n -v", "mostra le regole attuali"),
+    ],
+    "servizi & porte": [
+        ("ss -tulpn", "porte in ascolto e processo che le apre"),
+        ("systemctl list-unit-files --state=enabled", "servizi avviati al boot"),
+        ("systemctl disable --now <servizio>", "disabilita e ferma un servizio inutile"),
+    ],
+    "kernel/sysctl (/etc/sysctl.conf, poi sysctl -p)": [
+        ("kernel.randomize_va_space=2", "ASLR attivo"),
+        ("net.ipv4.tcp_syncookies=1", "anti SYN flood"),
+        ("net.ipv4.conf.all.rp_filter=1", "anti IP spoofing"),
+        ("net.ipv4.conf.all.accept_redirects=0", "ignora ICMP redirect"),
+        ("net.ipv4.ip_forward=0", "no forwarding se non e' un router"),
+    ],
+    "log & audit": [
+        ("journalctl -p err -b", "errori dall'ultimo avvio"),
+        ("grep -iE 'failed|invalid' /var/log/auth.log", "tentativi di accesso falliti"),
+        ("last; lastb", "accessi riusciti / falliti"),
+    ],
+}
+
+
+def t_harden(topic=None):
+    """Cheat-sheet di hardening di sistema Linux (per i 2 esercizi di hardening d'esame)."""
+    keys = list(HARDEN)
+    if topic and topic.isdigit() and 1 <= int(topic) <= len(keys):
+        keys = [keys[int(topic) - 1]]
+    elif topic:
+        keys = [k for k in keys if topic.lower() in k.lower()] or keys
+    for k in keys:
+        print(f"\n# {k}")
+        for cmd, desc in HARDEN[k]:
+            print(f"  {cmd}")
+            print(f"      ^ {desc}")
 
 
 TOOLS = [
@@ -760,23 +970,63 @@ TOOLS = [
     ("decode", "Decoder / Encoder", t_decoder),
     ("recon", "Recon / Information Disclosure", t_recon),
     ("scan", "Network Scan (TCP)", t_scan),
+    ("harden", "Hardening sistema (cheat-sheet)", t_harden),
 ]
 CLI = {name: fn for name, _, fn in TOOLS}
+LABEL = {name: label for name, label, _ in TOOLS}
+
+# quando usare ogni tool (la guida "quale per cosa")
+HINTS = {
+    "auto": "parti SEMPRE da qui: analizza l'URL e ti dice cosa provare",
+    "recon": "header, commenti, path nascosti, metodi",
+    "spider": "sito 'vuoto': segue i link e raccoglie tutto",
+    "scan": "quali porte TCP sono aperte",
+    "sqli": "login o query con un parametro: bypass / UNION / blind",
+    "cmdi": "un parametro finisce in un comando di sistema",
+    "lfi": "un parametro e' un percorso di file (leggi /etc/passwd, sorgenti)",
+    "ssrf": "il server scarica un URL che gli passi tu",
+    "xss": "un input torna nella pagina senza filtro",
+    "csrf": "form POST senza token: PoC + rilevazione",
+    "cookie": "cookie/sessione: ispeziona e riforgia",
+    "jwt": "token JWT: decodifica e riforgia (none / HS256 con chiave debole)",
+    "req": "rimanda la richiesta a modo tuo (prezzo/ruolo, IDOR, metodo)",
+    "redir": "ti rimbalza con 3xx: vedi ogni hop e cosa c'e' nel mezzo",
+    "brute": "login o PIN: prova una lista / tutti i PIN",
+    "race": "la stessa azione ripetuta in parallelo (race condition)",
+    "decode": "stringa codificata (base64 annidato, hex, rot13, url)",
+    "harden": "i 2 esercizi di hardening: comandi Linux pronti da copiare",
+}
+
+# menu raggruppato per categoria
+GROUPS = [
+    ("Analisi (comincia da qui)", ["auto", "recon", "spider", "scan"]),
+    ("Injection", ["sqli", "cmdi", "lfi"]),
+    ("SSRF / XSS / CSRF", ["ssrf", "xss", "csrf"]),
+    ("Sessioni e token", ["cookie", "jwt"]),
+    ("Logica, richieste, brute", ["req", "redir", "brute", "race", "decode"]),
+    ("Hardening di sistema", ["harden"]),
+]
 
 
 def menu():
+    order = [n for _, names in GROUPS for n in names]
     while True:
-        print("\n=== CySec Exam Solver ===  (diretto: ./cysec <tool> <url>)")
-        for i, (name, label, _) in enumerate(TOOLS, 1):
-            print(f"  {i:>2}. {label}  [{name}]")
-        print("   0. Esci")
+        print("\n=== CySec Exam Solver ===  (diretto: ./cysec <tool> [url])")
+        i = 0
+        for cat, names in GROUPS:
+            print(f"\n {cat}")
+            for n in names:
+                i += 1
+                print(f"  {i:>2}. {LABEL[n]}  [{n}]")
+                print(f"       -> {HINTS[n]}")
+        print("\n   0. Esci")
         c = ask("> ")
         if c in ("0", ""):
             break
-        if c.isdigit() and 1 <= int(c) <= len(TOOLS):
+        if c.isdigit() and 1 <= int(c) <= len(order):
             TRACE.clear()
             try:
-                TOOLS[int(c) - 1][2]()
+                CLI[order[int(c) - 1]]()
             except (KeyboardInterrupt, EOFError):
                 print("\n(interrotto)")
             dump_trace()
@@ -785,8 +1035,13 @@ def menu():
 
 
 def usage():
-    print("Uso: ./cysec [<tool> <url> ...]   (senza argomenti = menu)")
-    print("Tool:", ", ".join(CLI))
+    print("Uso: ./cysec <url>            analisi guidata (consigliato)")
+    print("     ./cysec <tool> [url]     un tool diretto")
+    print("     ./cysec                  menu")
+    for cat, names in GROUPS:
+        print(f"\n {cat}")
+        for n in names:
+            print(f"   {n:<8} {HINTS[n]}")
 
 
 if __name__ == "__main__":

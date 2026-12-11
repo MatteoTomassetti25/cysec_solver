@@ -28,15 +28,21 @@ Tool web mirati alle challenge consigliate:
 - **`req`** — rimanda una richiesta con metodo, header, cookie e body a scelta: manipolazione di prezzo/ruolo (Flags shop, virtualBank, NFT gallery).
 - **`jwt`** — decodifica un JWT e lo riforgia: `alg=none` o HS256 con chiave debole (Admin's secret).
 
-**`auto`** (basta l'URL): header di sicurezza presenti/mancanti, cookie con i
-loro flag (Secure, HttpOnly, SameSite) e warning su quelli mancanti, decodifica
-JWT/base64 del valore, sessione, form con metodo/campi e rilevazione token
-anti-CSRF, commenti e campi nascosti, path interessanti, flag nel body.
+**`auto`** (basta l'URL) è l'ingresso consigliato: fa la ricognizione (header,
+cookie con i loro flag, form/CSRF, commenti e campi nascosti, `robots.txt` e
+path), poi stampa una **diagnosi** — ti dice la vulnerabilità probabile e **quale
+tool usare** (es. «cookie decodifica a `admin:false`: forgialo con `cookie`»,
+«form POST senza token: `req`/`csrf`», «parametri in query: `sqli`/`cmdi`/`lfi`»)
+— e apre un **menu** per vedere ogni dettaglio o lanciare il tool giusto.
 
-Ogni tool, alla fine, stampa la sezione **«Comandi equivalenti»**: il comando
-`curl` corrispondente a ogni richiesta fatta, con un commento che spiega il tipo
-di richiesta. Servono a rifare l'esercizio a mano, passo per passo (utile per
-l'esame, dove l'AI non si puo' usare).
+Dal menu puoi salvare **`solve.sh`**: lo script bash con tutti i comandi fatti,
+pronto da consegnare (all'esame Internet è consentito e il tool è tuo, quindi
+usabile; vietata solo l'AI/chatbot). Ogni tool mostra anche i **comandi `curl`
+equivalenti** a ogni richiesta, per rifare l'esercizio a mano.
+
+**`harden`** — cheat-sheet dei comandi Linux di hardening (permessi/SUID, utenti,
+SSH, netfilter, servizi, sysctl, log) per i 2 esercizi di sistema; `./cysec harden ssh`
+filtra per argomento.
 
 Altri esempi diretti:
 
