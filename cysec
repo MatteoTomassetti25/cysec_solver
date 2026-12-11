@@ -55,8 +55,38 @@ OPENER = urllib.request.build_opener(
     urllib.request.HTTPCookieProcessor(_cj),
     urllib.request.HTTPSHandler(context=_CTX))
 
+# ogni richiesta viene registrata come comando curl equivalente, cosi' puoi
+# rifare a mano, passo per passo, quello che il tool fa in automatico
+TRACE = []
 
-def http(url, data=None, method=None, headers=None, timeout=15):
+
+def _curl(url, data, method, hdrs):
+    parts = ["curl", "-k", "-i"]
+    if method and method != "GET":
+        parts += ["-X", method]
+    for k, v in hdrs.items():
+        if k == "User-Agent" and v == "cysec":
+            continue  # header di default del tool, non serve a mano
+        parts += ["-H", f"'{k}: {v}'"]
+    if data:
+        body = data.decode("utf-8", "replace") if isinstance(data, bytes) else str(data)
+        parts += ["--data", f"'{body}'"]
+    parts.append(f"'{url}'")
+    return " ".join(parts)
+
+
+def dump_trace():
+    """Stampa i comandi curl equivalenti alle richieste fatte, poi azzera."""
+    if not TRACE:
+        return
+    print("\n-- Comandi equivalenti (eseguibili a mano, uno per richiesta) --")
+    for note, cmd in TRACE:
+        print(f"  # {note}")
+        print(f"  {cmd}")
+    TRACE.clear()
+
+
+def http(url, data=None, method=None, headers=None, timeout=15, note=None):
     """GET/POST mantenendo i cookie. Ritorna (status, headers, body, elapsed_s)."""
     if isinstance(data, dict):
         data = urllib.parse.urlencode(data).encode()
@@ -65,6 +95,9 @@ def http(url, data=None, method=None, headers=None, timeout=15):
     if data is not None and "Content-Type" not in hdrs:
         hdrs["Content-Type"] = "application/x-www-form-urlencoded"
     req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+    m = method or ("POST" if data else "GET")
+    TRACE.append((note or f"{m} {urllib.parse.urlsplit(url).path or '/'}",
+                  _curl(url, data, m, hdrs)))
     start = time.time()
     try:
         with OPENER.open(req, timeout=timeout) as r:
@@ -355,11 +388,11 @@ def t_recon(url=None):
     for p in ["robots.txt", "sitemap.xml", ".git/HEAD", ".env", "flag", "flag.txt",
               "admin", "backup", "index.php.bak"]:
         full = urllib.parse.urljoin(base, p)
-        ss, _, bb, _ = http(full)
+        ss, _, bb, _ = http(full, note="provo un path comune (non-404 = esiste)")
         if ss and ss != 404:
             print(f"  [{ss}] {full}")
             show_flag(bb)
-    _, oh, _, _ = http(url, method="OPTIONS")
+    _, oh, _, _ = http(url, method="OPTIONS", note="metodi HTTP permessi dal server")
     if "Allow" in oh:
         print(f"  Allow: {oh['Allow']}")
     if not show_flag(b):
@@ -628,7 +661,7 @@ def t_auto(url=None):
     if not re.match(r'^https?://', url):
         url = "http://" + url
     _cj.clear()
-    s, h, b, el = http(url)
+    s, h, b, el = http(url, note="pagina principale: header, cookie, form, flag")
     if s is None:
         print(f"[-] richiesta fallita: {b}")
         return
@@ -741,10 +774,12 @@ def menu():
         if c in ("0", ""):
             break
         if c.isdigit() and 1 <= int(c) <= len(TOOLS):
+            TRACE.clear()
             try:
                 TOOLS[int(c) - 1][2]()
             except (KeyboardInterrupt, EOFError):
                 print("\n(interrotto)")
+            dump_trace()
         else:
             print("scelta non valida")
 
@@ -761,12 +796,14 @@ if __name__ == "__main__":
             # se il 1o argomento e' un URL (o host), analisi automatica diretta
             if name not in CLI and (re.match(r'^https?://', name) or "." in name or ":" in name):
                 t_auto(name)
+                dump_trace()
                 sys.exit(0)
             fn = CLI.get(name)
             if not fn:
                 usage()
                 sys.exit(2)
             fn(*sys.argv[2:])
+            dump_trace()
         else:
             menu()
     except TypeError:

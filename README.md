@@ -33,6 +33,11 @@ loro flag (Secure, HttpOnly, SameSite) e warning su quelli mancanti, decodifica
 JWT/base64 del valore, sessione, form con metodo/campi e rilevazione token
 anti-CSRF, commenti e campi nascosti, path interessanti, flag nel body.
 
+Ogni tool, alla fine, stampa la sezione **«Comandi equivalenti»**: il comando
+`curl` corrispondente a ogni richiesta fatta, con un commento che spiega il tipo
+di richiesta. Servono a rifare l'esercizio a mano, passo per passo (utile per
+l'esame, dove l'AI non si puo' usare).
+
 Altri esempi diretti:
 
 ```bash
