@@ -38,6 +38,24 @@ def test_js_hits_key_and_cipher():
     assert any(v.startswith("U2FsdGVk") for v in hits.values())
 
 
+def test_attr_quoted_and_unquoted():
+    assert m._attr("<input name=input />", "name") == "input"       # senza apici
+    assert m._attr('<input name="user">', "name") == "user"
+    assert m._attr("<form method='post'>", "method") == "post"
+    assert m._attr("<input type=text>", "value") is None
+
+
+def test_inventory_form_unquoted_default_get():
+    m._cj.clear()
+    page = {"url": "http://h/", "status": 200, "headers": {},
+            "body": "<form>Input:<input name=input /></form>"}
+    inv = m.inventory([page])
+    assert len(inv["forms"]) == 1
+    f = inv["forms"][0]
+    assert f["method"] == "GET"                      # niente method -> GET (default HTML)
+    assert ("input", "text", "") in f["fields"]      # attributo senza apici letto
+
+
 if __name__ == "__main__":
     import sys
     n = 0

@@ -47,12 +47,17 @@ per singola challenge. Tre fasi:
 
 Quando l'auto non chiude (crypto lato client, logica multi-step) compare un
 **menu di alternative** numerato, costruito solo su ciò che è stato trovato.
-Scrivi il **numero** di un'alternativa e si apre il suo **passo‑per‑passo**
-diviso in due: **`[Da terminale]`** (comandi `curl`/`./cysec` già pronti) e
-**`[Da Chrome: F12]`** (dove cliccare negli Strumenti per sviluppatori:
-Application→Cookies, Network→Edit and Resend, Console per `AES_decrypt(...)`,
-Sources, Elements…). Gli attacchi restano sempre **same-origin** (mai verso
-CDN/host esterni).
+Scrivi il **numero** di un'alternativa e si apre il suo **passo‑per‑passo
+numerato**, diviso in due: **`Da terminale`** (comandi `curl`/`./cysec` già
+pronti) e **`Da Chrome (F12)`** (dove cliccare negli Strumenti per
+sviluppatori: Application→Cookies, Network→Edit and Resend, Console per
+`AES_decrypt(...)`, Sources, Elements…). Gli attacchi restano sempre
+**same-origin** (mai verso CDN/host esterni).
+
+Sui **form/login** l'engine è robusto: legge gli attributi HTML anche **senza
+apici**, rispetta il **metodo** (`GET`→query, `POST`→body, default GET), inietta
+i payload in **ogni campo** (password e campo singolo compresi) e **mantiene i
+campi hidden/CSRF** al loro valore originale quando reinvia.
 In interattivo: `a` riprova gli attacchi, `s` salva **`solve.sh`**, `t` mostra i
 **comandi `curl` equivalenti**. All'esame Internet è consentito e il tool è tuo
 (usabile); vietata solo l'AI/chatbot.
