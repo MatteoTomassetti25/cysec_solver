@@ -82,6 +82,31 @@ def test_wordlist_from_site():
     assert "secretarea" in w                                  # da id, minuscolo
 
 
+def test_letters_cred_no_digits():
+    c = m._letters_cred()
+    assert c.startswith("cysec") and not any(ch.isdigit() for ch in c)
+
+
+def test_cookie_views_base64():
+    v = base64.b64encode(b"2026/12/12-1-pippo").decode()
+    views = list(m._cookie_views(v))
+    dec = [d for d, _ in views if "pippo" in d]
+    assert dec, "deve decodificare il base64 di testo"
+    # la ricodifica di uno swap deve ridare base64 valido
+    _, reenc = [vw for vw in views if "pippo" in vw[0]][0]
+    assert base64.b64decode(reenc("2026/12/12-1-admin") + "==").decode() == "2026/12/12-1-admin"
+
+
+def test_fill_login_keep_one_submit():
+    form = {"action": "/i.php", "method": "POST",
+            "fields": [("username", "text", ""), ("password", "password", ""),
+                       ("login", "submit", "Log In"), ("register", "submit", "Arruolati")]}
+    d = m._fill_login(form, "u", "p", keep=("login", "log in"))
+    assert "login" in d and "register" not in d, "con piu' submit, tieni solo quello giusto"
+    d2 = m._fill_login(form, "u", "p", keep=("regist", "arruol"))
+    assert "register" in d2 and "login" not in d2
+
+
 def test_tamper_json():
     o = m._tamper_json({"username": "foo", "is_admin": 0})
     assert o["is_admin"] == 1                                   # Useless login

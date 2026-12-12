@@ -44,8 +44,12 @@ per singola challenge. Tre fasi:
    `false->true`, numero->max/`0`/negativo, `->admin`, anche in base64), *cookie
    base64/JSON* (decodifica il cookie, mette `is_admin->1`, `price->1`,
    `saldo->max`, riencoda e rimanda: es. carrello dei meme-shop, sessioni admin),
-   *SQLi* (bypass sui login + payload sui parametri), *JWT* (`alg=none`),
-   *LFI/command injection* sui parametri. Si ferma alla prima flag.
+   *cookie identità* (se il cookie contiene il tuo username lo sostituisce con
+   `admin`: es. CMA), *SQLi* (bypass sui login + payload sui parametri),
+   *API JSON* (root che elenca `register`/`login`/`admin`: registra+logga via JSON
+   e, se il `session_id` è un intero piccolo, lo **brute-forza** — IDOR, es.
+   too-small-reminder), *JWT* (`alg=none`), *LFI/command injection* sui parametri,
+   e come ultima risorsa *timing attack* (vedi sotto). Si ferma alla prima flag.
 
 Quando l'auto non chiude (crypto lato client, logica multi-step) compare un
 **menu di alternative** numerato, costruito solo su ciò che è stato trovato.
@@ -66,8 +70,16 @@ al register**) e, appena entra, **ri-crawla l'area riservata** e la attacca: inv
 i form (popola es. il carrello) e **manomette i cookie base64/JSON** (prezzo→1) con
 checkout → legge `buy_list`/ordini. Così risolve da solo anche gli **shop con
 login** (es. _MEME SHOP_). Fa pure il **tampering dei campi hidden** (prezzo/id →
-`0`/negativo/`admin`). Gli upload e i login basati su bot/sessione firmata non sono
-automatizzabili: finiscono in guida con cosa provare.
+`0`/negativo/`admin`). Usa **credenziali di sole lettere** (molti validator
+scartano le cifre con "Caratteri invalidi") e, se un form ha **più bottoni submit**
+(login+register insieme), invia solo quello giusto. Gli upload e i login basati su
+bot/sessione firmata non sono automatizzabili: finiscono in guida con cosa provare.
+
+**Timing attack** (`./cysec timing <url> [lunghezza]`, e provato in automatico come
+ultima risorsa sui form con un solo campo testo): estrae un segreto char-per-char
+sfruttando il ritardo del server sui caratteri giusti (confronto char-by-char con
+`usleep`). Richieste **concorrenti** per posizione e **minimo di più campioni** per
+battere il jitter di rete; rileva da solo la lunghezza. Es. _time-is-key_.
 
 **La flag si ottiene sempre**, anche quando non è pulita:
 - se è **dietro un login**, l'engine entra (bypass SQLi o registra→login) e poi
