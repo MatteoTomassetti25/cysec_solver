@@ -55,9 +55,15 @@ sviluppatori: Application→Cookies, Network→Edit and Resend, Console per
 **same-origin** (mai verso CDN/host esterni).
 
 Sui **form/login** l'engine è robusto: legge gli attributi HTML anche **senza
-apici**, rispetta il **metodo** (`GET`→query, `POST`→body, default GET), inietta
-i payload in **ogni campo** (password e campo singolo compresi) e **mantiene i
-campi hidden/CSRF** al loro valore originale quando reinvia.
+apici**, rispetta il **metodo** (`GET`→query, `POST`→body, default GET), **invia
+il bottone di submit** (`<button name=login>` → serve a chi fa
+`isset($_POST['login'])`), inietta i payload SQLi in **ogni campo** (password e
+campo singolo compresi) e **mantiene i campi hidden/CSRF** al loro valore. Fa
+anche, in automatico, il flusso **registrazione → login** e poi scansiona la
+pagina di arrivo e i suoi link (flag nel profilo), e il **tampering dei campi
+hidden** (prezzo/id → `0`/negativo/`admin`: es. _Flags shop_). Gli upload e i
+login basati su bot/sessione firmata non sono automatizzabili: finiscono in
+guida con cosa provare.
 In interattivo: `a` riprova gli attacchi, `s` salva **`solve.sh`**, `t` mostra i
 **comandi `curl` equivalenti**. All'esame Internet è consentito e il tool è tuo
 (usabile); vietata solo l'AI/chatbot.

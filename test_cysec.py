@@ -15,6 +15,7 @@ def test_elevate_bool_role_num():
     assert "true" in m.elevate("false")
     assert "admin" in m.elevate("user")
     assert any(x.isdigit() and int(x) > 1000 for x in m.elevate("5")), "numero -> max"
+    assert "0" in m.elevate("10") and "-1" in m.elevate("10"), "numero -> gratis/negativo"
     # base64: dXNlcg== == 'user' -> deve proporre base64 di 'admin'
     assert base64.b64encode(b"admin").decode() in m.elevate("dXNlcg==")
 
