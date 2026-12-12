@@ -57,6 +57,31 @@ def test_inventory_form_unquoted_default_get():
     assert ("input", "text", "") in f["fields"]      # attributo senza apici letto
 
 
+def test_broad_flags_nonstandard():
+    assert "CTF{abc_123}" in m._broad_flags("blah CTF{abc_123} blah")   # altro wrapper
+    assert "la_mia_flag_segreta" in m._broad_flags("The flag is: la_mia_flag_segreta")
+    enc = base64.b64encode(b"flag{dentro_base64}").decode()
+    assert "flag{dentro_base64}" in m._broad_flags("token " + enc)       # flag in base64
+    assert m._broad_flags("body { color: red; margin: 0 }") == []        # CSS non e' flag
+
+
+def test_is_fail():
+    assert m._is_fail("Invalid username or password!")
+    assert m._is_fail("Credenziali errate, riprova")
+    assert not m._is_fail("Welcome admin! ROLE: admin")
+
+
+def test_wordlist_from_site():
+    page = {"url": "http://h/login.php", "status": 200, "headers": {},
+            "body": '<a href="authenticate.php">x</a><form action="admin/panel.php">'
+                    '</form><!-- backup.zip --> <div id="secretArea">'}
+    w = m._wordlist([page])
+    assert "authenticate.php" in w and "authenticate" in w   # filename e stem
+    assert "panel.php" in w                                   # da segmento di path
+    assert "backup" in w                                      # token da commento
+    assert "secretarea" in w                                  # da id, minuscolo
+
+
 if __name__ == "__main__":
     import sys
     n = 0

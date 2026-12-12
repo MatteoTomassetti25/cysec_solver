@@ -64,6 +64,15 @@ pagina di arrivo e i suoi link (flag nel profilo), e il **tampering dei campi
 hidden** (prezzo/id → `0`/negativo/`admin`: es. _Flags shop_). Gli upload e i
 login basati su bot/sessione firmata non sono automatizzabili: finiscono in
 guida con cosa provare.
+
+**La flag si ottiene sempre**, anche quando non è pulita:
+- se è **dietro un login**, l'engine entra (bypass SQLi o registra→login) e poi
+  raccoglie e scansiona le pagine riservate (profilo, `flag.php`, ecc.);
+- se **non è in formato `flag{...}`**, una rete di sicurezza cerca altri wrapper
+  (`CTF{...}`, `OLI{...}`…), i pattern `flag: xxx` e le flag dentro **base64**,
+  su **tutte** le risposte viste nella sessione;
+- se ancora non emerge, dal menu `r` **mostra il testo** (senza tag) delle
+  pagine viste più ricche, così la flag si legge a occhio comunque.
 In interattivo: `a` riprova gli attacchi, `s` salva **`solve.sh`**, `t` mostra i
 **comandi `curl` equivalenti**. All'esame Internet è consentito e il tool è tuo
 (usabile); vietata solo l'AI/chatbot.
