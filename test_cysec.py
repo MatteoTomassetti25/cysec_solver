@@ -82,6 +82,15 @@ def test_wordlist_from_site():
     assert "secretarea" in w                                  # da id, minuscolo
 
 
+def test_tamper_json():
+    o = m._tamper_json({"username": "foo", "is_admin": 0})
+    assert o["is_admin"] == 1                                   # Useless login
+    cart = m._tamper_json({"flag": {"price": 100, "qty": 1, "item_id": 1}})
+    assert cart["flag"]["price"] == 1 and cart["flag"]["qty"] == 1  # meme shop (>0)
+    assert m._tamper_json({"saldo": 10})["saldo"] == 999999          # ricco
+    assert m._tamper_json({"role": "user"})["role"] == "admin"
+
+
 if __name__ == "__main__":
     import sys
     n = 0

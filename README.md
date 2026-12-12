@@ -41,9 +41,11 @@ per singola challenge. Tre fasi:
    (anche `hidden`), e i segreti/chiavi/cifrati dentro il JS.
 3. **Attacchi per tecnica** — ogni tecnica agisce in modo **uniforme su tutto
    l'inventario**: *access control* (eleva ogni cookie/campo/parametro:
-   `false->true`, numero->max, `->admin`, anche in base64), *SQLi* (bypass sui
-   login + payload sui parametri), *JWT* (`alg=none`), *LFI/command injection*
-   sui parametri. Si ferma alla prima flag.
+   `false->true`, numero->max/`0`/negativo, `->admin`, anche in base64), *cookie
+   base64/JSON* (decodifica il cookie, mette `is_admin->1`, `price->1`,
+   `saldo->max`, riencoda e rimanda: es. carrello dei meme-shop, sessioni admin),
+   *SQLi* (bypass sui login + payload sui parametri), *JWT* (`alg=none`),
+   *LFI/command injection* sui parametri. Si ferma alla prima flag.
 
 Quando l'auto non chiude (crypto lato client, logica multi-step) compare un
 **menu di alternative** numerato, costruito solo su ciò che è stato trovato.
@@ -59,11 +61,13 @@ apici**, rispetta il **metodo** (`GET`→query, `POST`→body, default GET), **i
 il bottone di submit** (`<button name=login>` → serve a chi fa
 `isset($_POST['login'])`), inietta i payload SQLi in **ogni campo** (password e
 campo singolo compresi) e **mantiene i campi hidden/CSRF** al loro valore. Fa
-anche, in automatico, il flusso **registrazione → login** e poi scansiona la
-pagina di arrivo e i suoi link (flag nel profilo), e il **tampering dei campi
-hidden** (prezzo/id → `0`/negativo/`admin`: es. _Flags shop_). Gli upload e i
-login basati su bot/sessione firmata non sono automatizzabili: finiscono in
-guida con cosa provare.
+anche, in automatico, il flusso **registrazione → login** (gestisce l'**auto-login
+al register**) e, appena entra, **ri-crawla l'area riservata** e la attacca: invia
+i form (popola es. il carrello) e **manomette i cookie base64/JSON** (prezzo→1) con
+checkout → legge `buy_list`/ordini. Così risolve da solo anche gli **shop con
+login** (es. _MEME SHOP_). Fa pure il **tampering dei campi hidden** (prezzo/id →
+`0`/negativo/`admin`). Gli upload e i login basati su bot/sessione firmata non sono
+automatizzabili: finiscono in guida con cosa provare.
 
 **La flag si ottiene sempre**, anche quando non è pulita:
 - se è **dietro un login**, l'engine entra (bypass SQLi o registra→login) e poi
