@@ -15,6 +15,73 @@ U=http://SLUG.challs.olicyber.it
 
 ---
 
+## Il metodo in 4 passi (leggi questo per primo)
+
+1. **Apri la challenge**, copia lo slug dall'URL (è la parte prima di `.challs.olicyber.it`) e
+   incolla il comando `U=...` qui sopra con quello slug.
+2. **Incolla il blocco Triage (§0).** Guarda cosa risponde e cerca UN indizio: un cookie? un form
+   di login? dei campi `hidden`? un parametro nell'URL? un form di upload?
+3. **Scegli la tipologia** con la tabella del Triage e apri la sua sezione (§1–§13).
+4. **Incolla il blocco della tipologia.** Se stampa `flag{...}` hai finito. Se non stampa nulla:
+   adatta le variabili indicate sopra il blocco (`L`, `A`, `P`, `F`...) guardando il form nel
+   Triage, oppure prova la tipologia successiva.
+
+> Regola d'oro: **l'indizio lo trovi nel Triage, non a intuito.** Un form `method="post"` con
+> username/password → §3. Un `Set-Cookie` o un gioco coi cookie → §2. Campi `hidden` con prezzo/id
+> → §5. Un parametro tipo `?page=` → §6. E così via.
+
+## 3 esempi completi (dall'apertura alla flag)
+
+### Esempio A — tipo "cookie" (§2)
+
+**Passo 1 — Triage.** Imposti `U=http://click-me.challs.olicyber.it` e incolli il Triage. Vedi:
+
+> `<title>Shark Bait's Cookie Clicker Game!</title>` … un gioco che conta i **cookie**.
+
+**Capisco:** è un gioco sui cookie → tipologia **Cookie (§2)**.
+
+**Passo 2 — incolli il blocco §2.** Prova valori alti su nomi di cookie comuni. Stampa:
+
+> `flag{n3v3r_tru5t_c00k1e5}`  ✅
+
+### Esempio B — tipo "login" (§3)
+
+**Passo 1 — Triage.** `U=http://basic-sqli.challs.olicyber.it`. Vedi:
+
+> `<form method="post" ...>` con `name="username"` e un campo `Password`.
+
+**Capisco:** form di login → provo il **Login bypass (§3)**. Qui l'endpoint è la home, quindi
+lascio `L="$U/"`.
+
+**Passo 2 — incolli il blocco §3.** La risposta diventa:
+
+> `Hello Admin ... flag{y0u_sh0uld_u53_pr3p4r3d_st4t3m3nt5}`  ✅
+
+### Esempio C — tipo "negozio/prezzi" (§5)
+
+**Passo 1 — Triage.** `U=http://shops.challs.olicyber.it`. Vedi più volte:
+
+> `<form action="buy.php">` con `name="id" value="0"` e `name="costo" value="10"` (campi **hidden**).
+
+**Capisco:** campi hidden prezzo/id → tipologia **Tampering (§5)**. L'`action` è `buy.php`, quindi
+imposto `A="$U/buy.php"`; provo l'oggetto `id=2` (quello "premium") col prezzo a 0.
+
+**Passo 2 — incolli il blocco §5.** Stampa:
+
+> `flag{gr4zi3_p3r_l_4cqu1st0}`  ✅
+
+## Se NON esce la flag — checklist
+
+- **Istanza accesa?** `curl -i "$U/"` deve dare `200`. Se dà errore o niente, prova `https://`
+  invece di `http://`, o ricontrolla lo slug.
+- **Tipologia giusta?** Rileggi l'output del Triage e la tabella: forse è un'altra sezione.
+- **Variabile da adattare?** Guarda nel Triage l'`action="..."` del form (→ `L`/`A`/`F`) e i
+  `name="..."` dei campi (→ `P`). Mettili nella variabile `# <-- adatta` indicata sopra il blocco.
+- **Più varianti:** i blocchi provano già più payload; se nessuno funziona, passa alla tipologia
+  successiva della tabella.
+
+---
+
 ## 0. Triage — incolla sempre questo per primo
 
 Scarica home+header, sorgenti/backup e file nascosti, salva in `/tmp/triage.txt` e cerca subito la
