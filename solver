@@ -119,9 +119,12 @@ def dump_trace():
         return
     tag = "necessari alla flag" if WIN else "eseguiti finora"
     print(f"\n-- Comandi {tag} ({len(src)}, copia-incolla) --")
-    for note, cmd in src:
-        print(f"  # {note}")
-        print(f"  {cmd}")
+    for i, (note, cmd) in enumerate(src):
+        last = i == len(src) - 1
+        print(f"  # {note}" + ("   <-- la flag e' nella risposta di questa richiesta" if last else ""))
+        print(f"  {cmd}" + ("   | grep -aoE 'flag\\{[^}]*\\}'" if last else ""))
+    if WIN:
+        print("  (salva con 's': lo script aggiunge 'set -x', il cookie jar e l'estrazione della flag)")
 
 
 def save_script(path="solve.sh"):
@@ -130,10 +133,24 @@ def save_script(path="solve.sh"):
     if not src:
         print("  (nessun comando ancora: fai prima un'analisi/attacco)")
         return
+    multi = len(src) > 1
     with open(path, "w") as f:
-        f.write("#!/bin/bash\n# soluzione generata da solver: comandi necessari alla flag\n"
-                "set -x\n\n")
-        for note, cmd in src:
+        f.write("#!/bin/bash\n"
+                "# Soluzione generata da solver: SOLO i comandi necessari alla flag.\n"
+                "# 'set -x' stampa ogni richiesta mentre parte; la flag e' nella risposta e\n"
+                "# l'ULTIMA riga la estrae con grep (il resto dell'output e' la pagina/gli header).\n")
+        if multi:
+            f.write("# I passi condividono i cookie (login/sessione) tramite un cookie jar.\n")
+        f.write("set -x\n")
+        if multi:
+            f.write('JAR=/tmp/cysec.jar; rm -f "$JAR"\n')
+        f.write("\n")
+        for i, (note, cmd) in enumerate(src):
+            if multi:                                   # mantiene la sessione tra i passi
+                cmd = cmd.replace("curl -k -i", 'curl -k -i -c "$JAR" -b "$JAR"', 1)
+            if i == len(src) - 1:                       # l'ultima richiesta e' quella che da' la flag
+                cmd += " | grep -aoE 'flag\\{[^}]*\\}'"
+                note += "   <-- stampa la flag"
             f.write(f"# {note}\n{cmd}\n\n")
     import os
     os.chmod(path, 0o755)
