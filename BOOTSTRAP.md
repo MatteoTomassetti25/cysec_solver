@@ -101,5 +101,6 @@ Cosa hai visto → dove andare (Parte I):
 | cookie firmato `--<hmac>` / JWT | forging sessione | Appendice A3 |
 | risposta più lenta coi char giusti | timing | §12 (A2) |
 
-I casi che richiedono console, brute o più passi hanno la procedura manuale completa
-nell'**Appendice A1–A15** in fondo alla Parte I.
+Ogni tipologia nella Parte I è un **blocco copia-incolla** pronto: imposti `U`, incolli il blocco,
+se esce `flag{...}` hai finito. I casi che non stanno in un singolo paste (crypto in console, SSRF,
+stego, timing...) sono nella sezione finale "Casi che non sono un singolo paste".
