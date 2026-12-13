@@ -2453,6 +2453,18 @@ HARDEN = {
         ("-A INPUT -p tcp --dport 22 -j ACCEPT ; -A INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT",
          "firewall: solo SSH (22) + web (80,443)"),
     ],
+    "SSH & snapshot (setup esame, da fare per primo)": [
+        ("sudo apt install -y openssh-server && sudo systemctl enable --now ssh", "sulla target: attiva sshd"),
+        ("ssh-keygen -t ed25519 -f ~/.ssh/esame; ssh-copy-id -i ~/.ssh/esame.pub utente@IP", "chiave + copia (dal desktop)"),
+        ("ssh -i ~/.ssh/esame utente@IP   # poi: tmux", "entra e lavora in sessione persistente"),
+        ("ssh -i ~/.ssh/esame -L 8080:localhost:80 utente@IP", "tunnel: web interno -> http://localhost:8080"),
+        ("scp -i ~/.ssh/esame solve.sh utente@IP:~/", "porta i file (consegne/script)"),
+        ("VBoxManage snapshot VM take pre | virsh snapshot-create-as VM pre | lxc snapshot C pre",
+         "SNAPSHOT dall'hypervisor PRIMA di modificare"),
+        ("sudo apt install -y etckeeper; sudo etckeeper commit 'stato iniziale'",
+         "se sei solo dentro: versiona /etc (git) per tornare indietro"),
+        ("sudo cp /etc/sudoers /etc/sudoers.bak; sudo visudo -c", "backup + verifica prima di toccare sudoers"),
+    ],
     "permessi & SUID": [
         ("find / -perm -4000 -type f 2>/dev/null", "binari SUID (candidati a privesc)"),
         ("find / -perm -2000 -type f 2>/dev/null", "binari SGID"),

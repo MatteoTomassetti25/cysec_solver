@@ -6,6 +6,90 @@ Soluzione passo-passo di **tutti** gli esercizi di hardening del prof. Ambiente:
 
 Legenda verifica: `#` = da root, `$` = da utente non privilegiato.
 
+> **Scenario d'esame:** gli esercizi girano dentro **container/VM headless** (niente GUI); tu
+> lavori dal **desktop Debian 13**. Primo gesto consigliato: **aprire SSH** e lavorare da lì, e
+> **fare uno snapshot** prima di toccare il sistema. Tutta la §0 copre questo.
+
+---
+
+## 0. Setup: SSH subito + snapshot + modifiche reversibili
+
+### 0.1 Entrare via SSH nella VM/container headless
+
+Dal desktop. Prima trova l'IP della macchina target (dalla sua console: `ip -4 a` o
+`hostname -I`; dal desktop sulla stessa rete: `nmap -sn 192.168.0.0/24`).
+```bash
+# sulla target, se sshd non c'e':
+sudo apt install -y openssh-server && sudo systemctl enable --now ssh
+
+# dal desktop: chiave (meglio della password) e copia
+ssh-keygen -t ed25519 -f ~/.ssh/esame            # una volta
+ssh-copy-id -i ~/.ssh/esame.pub utente@IP_TARGET  # chiede la password 1 volta
+ssh -i ~/.ssh/esame utente@IP_TARGET              # dentro
+```
+Alias comodo in `~/.ssh/config` (poi basta `ssh esame`):
+```
+Host esame
+    HostName IP_TARGET
+    User utente
+    IdentityFile ~/.ssh/esame
+```
+**Lavora dentro una sessione persistente** così una disconnessione non uccide il lavoro:
+```bash
+tmux            # o: screen ;  riattacco dopo un drop: tmux attach
+```
+**Trasferire file** (consegne, script, dump):
+```bash
+scp -i ~/.ssh/esame solve.sh utente@IP_TARGET:~/     # desktop -> target
+scp -i ~/.ssh/esame utente@IP_TARGET:~/flag.txt .    # target -> desktop
+```
+**Raggiungere un servizio interno** (es. web della challenge su :80 della target) dal browser
+del desktop:
+```bash
+ssh -i ~/.ssh/esame -L 8080:localhost:80 utente@IP_TARGET   # poi apri http://localhost:8080
+```
+
+### 0.2 Snapshot PRIMA di modificare (per tornare indietro)
+
+Lo snapshot si fa di solito **dall'hypervisor/host** (non da dentro la VM). Usa quello che hai:
+```bash
+# VirtualBox
+VBoxManage snapshot "NomeVM" take "pre-esercizio"
+VBoxManage snapshot "NomeVM" restore "pre-esercizio"
+VBoxManage snapshot "NomeVM" list
+
+# KVM/libvirt (virsh)
+virsh snapshot-create-as NomeVM pre-esercizio "stato pulito"
+virsh snapshot-list NomeVM
+virsh snapshot-revert NomeVM pre-esercizio
+
+# LXD/LXC
+lxc snapshot NomeContainer pre
+lxc restore  NomeContainer pre
+
+# Docker: non ha snapshot veri, ma puoi fissare lo stato in un'immagine
+docker commit NomeContainer backup:pre     # ripristino: docker run ... backup:pre
+```
+
+### 0.3 Se NON hai accesso all'hypervisor: reversibilità da dentro
+
+Quando puoi solo stare dentro la macchina, rendi reversibili le modifiche (soprattutto a
+`/etc`, dove un errore ti blocca fuori). **etckeeper** versiona `/etc` con git:
+```bash
+sudo apt install -y etckeeper          # da ora ogni modifica a /etc e' tracciata (git)
+sudo etckeeper commit "stato iniziale"  # snapshot manuale
+# dopo aver sbagliato:
+sudo git -C /etc log --oneline
+sudo git -C /etc checkout -- etc/sudoers   # ripristina un file
+```
+In alternativa, backup mirato prima di ogni file critico:
+```bash
+sudo cp /etc/sudoers /etc/sudoers.bak            # e verifica sempre con: sudo visudo -c
+sudo tar czf /root/etc-pre.tgz /etc              # backup di tutto /etc
+```
+> Regola: **snapshot/commit prima**, modifica, **verifica subito** (un comando che deve riuscire
+> + uno che deve fallire). Se ti chiudi fuori da sudo/SSH, lo snapshot è l'unica via rapida.
+
 ---
 
 ## 1. sudo: un utente può eseguire solo un comando (es. nmap)
