@@ -207,6 +207,42 @@ def test_solved_menu_saves_script_noninteractive():
         m.TRACE.clear()
 
 
+def test_save_script_only_winning_path():
+    """solve.sh deve contenere SOLO i comandi del percorso vincente (WIN), non i falliti."""
+    import os
+    m.TRACE[:] = [("probe fallita", "curl 'http://x/fail1'"),
+                  ("altra probe", "curl 'http://x/fail2'"),
+                  ("ATTACCO VINCENTE", "curl --data \"id=2&costo=0\" 'http://x/buy.php'")]
+    m.WIN[:] = [m.TRACE[-1]]                     # solo la vincente
+    cwd = os.getcwd(); os.chdir("/tmp")
+    try:
+        m.save_script("solve.sh")
+        body = open("/tmp/solve.sh").read()
+        assert "buy.php" in body
+        assert "fail1" not in body and "fail2" not in body
+    finally:
+        os.chdir(cwd)
+        if os.path.exists("/tmp/solve.sh"):
+            os.remove("/tmp/solve.sh")
+        m.TRACE.clear(); m.WIN.clear()
+
+
+def test_save_script_falls_back_to_trace_when_no_win():
+    """Senza percorso vincente individuato (WIN vuoto) usa tutto TRACE."""
+    import os
+    m.TRACE[:] = [("passo", "curl 'http://x/a'")]
+    m.WIN.clear()
+    cwd = os.getcwd(); os.chdir("/tmp")
+    try:
+        m.save_script("solve.sh")
+        assert "http://x/a" in open("/tmp/solve.sh").read()
+    finally:
+        os.chdir(cwd)
+        if os.path.exists("/tmp/solve.sh"):
+            os.remove("/tmp/solve.sh")
+        m.TRACE.clear()
+
+
 if __name__ == "__main__":
     import sys
     n = 0
