@@ -186,6 +186,27 @@ def test_guided_try_reports_flag():
     assert not m.LIVE and not m.VERBOSE          # i flag live vengono ripristinati
 
 
+def test_solved_menu_saves_script_noninteractive():
+    """A flag trovata (non interattivo) deve comunque mostrare i comandi e salvare solve.sh."""
+    import io, os, sys, contextlib
+    m.TRACE.clear()
+    m.TRACE.append(("passo 1", "curl -i 'http://x/'"))
+    old, sys.stdin = sys.stdin, io.StringIO("")   # forza non-interattivo
+    cwd = os.getcwd(); os.chdir("/tmp")
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            m._solved_menu()
+        assert "curl -i 'http://x/'" in buf.getvalue()
+        assert os.path.exists("/tmp/solve.sh")
+        assert "curl -i 'http://x/'" in open("/tmp/solve.sh").read()
+    finally:
+        sys.stdin = old; os.chdir(cwd)
+        if os.path.exists("/tmp/solve.sh"):
+            os.remove("/tmp/solve.sh")
+        m.TRACE.clear()
+
+
 if __name__ == "__main__":
     import sys
     n = 0
