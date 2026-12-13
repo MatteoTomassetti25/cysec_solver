@@ -1,25 +1,36 @@
 # cysec_solver
 
 Risolutore da terminale per la prova pratica di cybersecurity (web + hardening).
-Zero installazione: `cysec` usa **solo** la libreria standard di Python 3.
+Zero installazione: `solver` usa **solo** la libreria standard di Python 3.
 
 ## Contenuto
 
-- **`cysec`** — tool di web security (auto, sqli, xss, cmdi, lfi, ssrf, csrf,
-  brute, redir, spider, req, jwt, cookie/JWT, race, decode, scan, recon). Un
-  file, stdlib pura, nessuna dipendenza. Pensato per le challenge web consigliate
-  su OliCyber (Rick Roller, Flags shop, Admin's secret, Cookie Monster, ...).
-- **`hardening/`** — 18 script bash per gli esercizi di hardening su Debian 13
-  (sudoers, SUID/SGID, systemd, PAM, GRUB, iptables, docker privesc, ...).
+- **`solver`** — un solo file, stdlib pura. Avviato senza argomenti apre una **TUI**
+  con due sezioni: **1) attacco WEB** (chiede l'URL) e **2) HARDENING di sistema**.
+  Web: auto, sqli, xss, cmdi, lfi, ssrf, csrf, brute, redir, spider, req, jwt,
+  cookie/JWT, timing, race, decode, scan, recon. (`cysec` resta come alias.)
+- **`hardening/`** — script bash per gli esercizi di hardening su Debian 13
+  (sudoers, SUID/SGID, systemd, PAM, GRUB, iptables, docker privesc, ...); la
+  sezione hardening del TUI ne genera uno su misura, consegnabile.
 
 ## Uso rapido
 
 ```bash
-chmod +x cysec                 # serve solo python3 (gia' su Debian 13)
-./cysec                        # menu interattivo
-./cysec http://host/           # analisi automatica: dai l'URL, ti da' tutto
-./cysec sqli 'http://host/page?id=1'   # singolo tool
+chmod +x solver                # serve solo python3 (gia' su Debian 13)
+./solver                       # TUI: scegli 1) WEB (dai l'URL) o 2) HARDENING
+./solver http://host/          # analisi web automatica diretta
+./solver harden ssh            # sezione hardening, argomento SSH
+./solver sqli 'http://host/page?id=1'   # singolo tool (avanzato)
 ```
+
+**Output pulito:** `auto` stampa **solo la flag** se la trova; altrimenti un **menu
+numerato** per riprovare in modo guidato. Scegliendo una pista il tool **esegue
+davvero** quella tecnica contro il sito e stampa **ogni richiesta reale** (`->`
+metodo, URL, stato): se funziona la **flag compare lì**; altrimenti mostra i
+comandi veri tentati + i passi manuali su tre righe — **TERMINALE** (`curl`/`./solver`),
+**PYTHON** (`urllib`, il formato d'esame, pronto da consegnare) e **CHROME DevTools**.
+In ogni sezione: `t` = comandi fatti finora, `s` = salva
+`solve.sh` (deliverable), `e` = edita subito lo script dal TUI.
 
 Tool web mirati alle challenge consigliate:
 
@@ -45,11 +56,31 @@ per singola challenge. Tre fasi:
    base64/JSON* (decodifica il cookie, mette `is_admin->1`, `price->1`,
    `saldo->max`, riencoda e rimanda: es. carrello dei meme-shop, sessioni admin),
    *cookie identità* (se il cookie contiene il tuo username lo sostituisce con
-   `admin`: es. CMA), *SQLi* (bypass sui login + payload sui parametri),
+   `admin`: es. CMA), *cookie numerico/timestamp→0* (sblocca ciò che è «rilasciato
+   nel futuro»: La pazienza), *confusione di tipo* (`password[]` → `strcmp()`
+   torna 0 in PHP: ennesimo login bypass; `campo[$ne]=`/`filter[$eq]=secret` →
+   NoSQL: BibboDB, Kontakte), *SQLi* (bypass sui login + payload sui parametri),
+   *valori forzati dal sorgente* (opzione/ramo di `switch` non selezionabile ma
+   presente nel sorgente, anche HTML-escaped: Pretty please),
    *API JSON* (root che elenca `register`/`login`/`admin`: registra+logga via JSON
    e, se il `session_id` è un intero piccolo, lo **brute-forza** — IDOR, es.
-   too-small-reminder), *JWT* (`alg=none`), *LFI/command injection* sui parametri,
-   e come ultima risorsa *timing attack* (vedi sotto). Si ferma alla prima flag.
+   too-small-reminder), *SSTI* (`{{7*7}}`→49: rileva l'engine e tenta `/flag*`),
+   *JWT* (`alg=none` e **HS256 con chiave debole**: Admin's secret),
+   *LFI / file disclosure* (su ogni parametro che sembra un nome di file: legge i
+   **sorgenti** via `php://filter/convert.base64-encode` e li **decodifica**, più
+   *path traversal* a varie profondità per `flag`/`/etc/passwd`; se il valore ha
+   un'estensione, la ri-appende per i filtri «deve contenere `.ext`» — es. Light or
+   Dark), *command injection* sui parametri **e sui campi POST tipo `cmd`/`host`/`ip`**
+   (legge `/flag` con bypass: TAB al posto dello spazio, quote-removal `fl'a'g`), e come
+   ultime risorse *PIN* (invio di **tutti** i codici su un campo singolo: Pincode) e
+   *timing attack* (vedi sotto). Si ferma alla prima flag.  Gli **endpoint nascosti nel
+   JS** (`fetch`, `$.post`, `$.ajax`, XHR) vengono scoperti dal crawl e resi attaccabili
+   (es. TIMP: `POST /handler.php {cmd}`), così non restano invisibili dietro una pagina vuota.
+
+   Non coperte di proposito (richiedono un **bot vittima + webhook** o un **motore
+   JS**, fuori portata per uno strumento headless e senza IA): XSS/CSRF, prototype
+   pollution lato client, host-header injection col bot, deserializzazione PHP,
+   JSFuck. Per queste lo strumento dà comunque recon e la guida numerata.
 
 Quando l'auto non chiude (crypto lato client, logica multi-step) compare un
 **menu di alternative** numerato, costruito solo su ciò che è stato trovato.
