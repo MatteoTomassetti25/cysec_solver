@@ -243,6 +243,31 @@ def test_save_script_falls_back_to_trace_when_no_win():
         m.TRACE.clear()
 
 
+def test_http_records_jar_cookie():
+    """Il comando registrato deve includere i cookie del jar (es. session_id brute),
+    altrimenti copiato da solo non arriva alla flag (bug too-small-reminder)."""
+    import http.cookiejar
+    c = http.cookiejar.Cookie(0, "session_id", "337", None, False, "x.test", True,
+                              False, "/", True, False, None, True, None, None, {})
+    m._cj.set_cookie(c)
+
+    class _R:
+        status, headers = 200, {}
+        def read(self): return b"ok no flag"
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    old = m.OPENER.open
+    m.OPENER.open = lambda req, timeout=0: _R()
+    try:
+        m.TRACE.clear(); m.HIT.clear()
+        m.http("http://x.test/admin", note="brute")
+        assert "Cookie: session_id=337" in m.TRACE[-1][1]
+    finally:
+        m.OPENER.open = old
+        m._cj.clear(); m.TRACE.clear(); m.HIT.clear()
+
+
 if __name__ == "__main__":
     import sys
     n = 0

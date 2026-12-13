@@ -1441,8 +1441,13 @@ def http(url, data=None, method=None, headers=None, timeout=15, note=None):
         hdrs["Content-Type"] = "application/x-www-form-urlencoded"
     req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
     m = method or ("POST" if data else "GET")
+    rec = dict(hdrs)                              # cosa REGISTRARE: includi i cookie del jar
+    if "Cookie" not in rec:                       # (quelli che urllib invia davvero) cosi' il
+        ck = _cookie_header()                     # comando copiato ha la sessione giusta
+        if ck:
+            rec["Cookie"] = ck
     TRACE.append((note or f"{m} {urllib.parse.urlsplit(url).path or '/'}",
-                  _curl(url, data, m, hdrs)))
+                  _curl(url, data, m, rec)))
     HIT.append(False)
     start = time.time()
     try:
