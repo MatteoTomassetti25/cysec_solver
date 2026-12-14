@@ -17,6 +17,20 @@ def test_audit_registered():
     assert callable(m.harden_audit)
 
 
+def test_logic_gate_signals():
+    # POW: estrae il token dopo 'pow'/'proof of work'
+    assert m._pow_token("Pero' prima calcola questa pow: a3dff ok") == "a3dff"
+    assert m._pow_token("Proof-of-Work prefix 00abc here") == "00abc"
+    assert m._pow_token("niente qui") == ""
+    # OOB: riconosce il bot-che-visita-un-URL
+    assert m._oob_signal("Lascia qui un link al tuo cv, lo leggeremo subito")
+    assert m._oob_signal("an admin bot will visit your url")
+    assert not m._oob_signal("semplice pagina di login")
+    # money: nomi di campo tipo importo/quantita'
+    assert m._MONEY_RE.search("amount") and m._MONEY_RE.search("prezzo")
+    assert not m._MONEY_RE.search("username")
+
+
 def test_scenari_generate(tmp_path=None):
     # ogni scenario genera un file non vuoto; CLI 'scenari' e' registrato
     import os
