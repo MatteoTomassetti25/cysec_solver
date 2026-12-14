@@ -136,6 +136,15 @@ parte da una macchina intatta.
 > Gli script sono verificati per **sintassi** (`bash -n`); l'esecuzione va provata sulla VM, perché
 > tocca sudoers/GRUB/iptables che qui non si possono simulare. Per questo esiste lo snapshot.
 
+### 0.5 Audit del sistema (read-only, stile linpeas/Lynis — zero dipendenze)
+
+`./solver audit` (o `d` nel menu HARDENING) fotografa la postura di sicurezza **senza
+modificare nulla**: file SUID/SGID, world-writable (symlink esclusi), regole `sudo` e
+`/etc/sudoers.d`, utenti con shell, scadenza password, porte in ascolto, gruppo `docker`,
+`capabilities`, cron, permessi di `/var/log`. Serve a due cose: **risolvere** i "trova tutti i
+X" (SUID/SGID/world-writable) e **verificare** l'hardening fatto. Lancialo da un utente con
+sudo per il quadro completo.
+
 ---
 
 ## 1. sudo: un utente può eseguire solo un comando (es. nmap)

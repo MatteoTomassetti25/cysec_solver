@@ -1055,8 +1055,8 @@ def discover_paths(start, pages, got):
         _, _, b404, _ = http(urllib.parse.urljoin(origin, "zzqNope%d%s" % (int(time.time()) % 9999, ext)),
                              note="baseline soft-404", timeout=6)
         soft.add(len(b404 or ""))
-    cand = ["flag.txt", ".git/HEAD", "sitemap.xml", "backup.zip", "index.php.bak",
-            "robots.txt", ".htaccess", "config.php.bak"]        # alto valore, sempre provati
+    cand = ["flag.txt", ".git/HEAD", ".git/config", ".env", "sitemap.xml", "backup.zip",
+            "index.php.bak", "robots.txt", ".htaccess", "config.php.bak"]   # alto valore, sempre provati
     for w in _COMMON_PATHS:
         cand.extend([w, w + ".php", w + ".html", w + ".txt"])
     for w in _wordlist(pages):                                   # nomi presi dal sito
@@ -2968,6 +2968,60 @@ def _harden_show(sel):
                 TRACE.append((f"hardening: {k} - {desc}", cmd))
 
 
+def harden_audit():
+    """Audit read-only della postura di sicurezza (stile linpeas/LinEnum/Lynis,
+    solo stdlib): SUID/SGID, world-writable, regole sudo, porte in ascolto,
+    gruppo docker, scadenza password, capabilities, cron, /var/log. NON modifica
+    nulla. Serve sia a risolvere i 'trova X' sia a verificare l'hardening fatto;
+    per il quadro completo lancialo da un utente con sudo."""
+    import subprocess
+    import os
+
+    def sh(c, timeout=90):
+        try:
+            return subprocess.run(["bash", "-c", c], capture_output=True,
+                                  text=True, timeout=timeout).stdout.strip()
+        except Exception as e:
+            return f"(errore: {e})"
+
+    checks = [
+        ("File SUID (privesc: incrocia con GTFOBins)",
+         "find / -xdev -type f -perm -4000 2>/dev/null | sort"),
+        ("File SGID",
+         "find / -xdev -type f -perm -2000 2>/dev/null | sort"),
+        ("World-writable in /home /etc /var /opt /srv (da correggere)",
+         "find /home /etc /var /opt /srv -xdev ! -type l -perm -0002 2>/dev/null | sort"),
+        ("Regole sudo dell'utente corrente",
+         "sudo -n -l 2>/dev/null"),
+        ("Contenuto di /etc/sudoers.d",
+         "sudo -n grep -rvhE '^#|^$' /etc/sudoers.d/ 2>/dev/null"),
+        ("Utenti con shell di login (uid>=1000)",
+         "awk -F: '$3>=1000 && $3<65000 && $7 ~ /sh$/{print $1\"  \"$7}' /etc/passwd"),
+        ("Scadenza password (uid>=1000)",
+         "for u in $(awk -F: '$3>=1000 && $3<65000{print $1}' /etc/passwd); do "
+         "printf '%-12s ' \"$u\"; sudo -n chage -l \"$u\" 2>/dev/null | "
+         "grep -iE 'Maximum|Password expires' | tr '\\n' ' '; echo; done"),
+        ("Porte in ascolto",
+         "ss -tlnp 2>/dev/null || netstat -tlnp 2>/dev/null"),
+        ("Membri del gruppo docker (= root sull'host!)",
+         "getent group docker"),
+        ("Capabilities sui binari",
+         "command -v getcap >/dev/null && getcap -r / 2>/dev/null || echo '(getcap assente)'"),
+        ("Permessi /var/log",
+         "stat -c '%U:%G %a %n' /var/log 2>/dev/null"),
+        ("Cron di sistema + utente",
+         "ls -la /etc/crontab /etc/cron.d 2>/dev/null; crontab -l 2>/dev/null"),
+    ]
+    print("# AUDIT hardening (read-only) —", sh("hostname") or os.uname().nodename)
+    print("# nessuna modifica al sistema; per il quadro completo usa un utente sudo\n")
+    for title, cmd in checks:
+        out = sh(cmd)
+        print("=== " + title + " ===")
+        print(out if out else "(nulla / non disponibile)")
+        print()
+    print("[fine audit]")
+
+
 def t_harden(topic=None):
     """Sezione HARDENING: cheat-sheet Debian per gli esercizi di sicurezza del
     sistema. I comandi mostrati entrano nello script consegnabile (t/s/e)."""
@@ -2992,11 +3046,14 @@ def t_harden(topic=None):
             print(f"  {i:>2}. {k}")
         print("   a. TUTTI gli argomenti")
         print("   g. GENERA lo script bash di consegna per un esercizio del prof")
-        c = ask("\n numero=mostra i comandi  |  a=tutti  |  g=genera script esercizio  |  "
+        print("   d. AUDIT read-only del sistema (SUID, sudo, porte, docker...)")
+        c = ask("\n numero=mostra i comandi  |  a=tutti  |  g=genera script  |  d=audit  |  "
                 "t=comandi finora  |  s=salva solve.sh  |  e=edita  |  0=indietro > ")
         if c in ("0", ""):
             break
-        if c == "g":
+        if c == "d":
+            harden_audit()
+        elif c == "g":
             _es_list()
             s = ask("\n numero esercizio (a=tutti, 0=annulla) > ")
             if s == "a":
@@ -3039,6 +3096,7 @@ TOOLS = [
     ("recon", "Recon / Information Disclosure", t_recon),
     ("scan", "Network Scan (TCP)", t_scan),
     ("harden", "Hardening sistema (sezione dedicata)", t_harden),
+    ("audit", "Audit hardening read-only (SUID/sudo/porte/docker)", harden_audit),
 ]
 CLI = {name: fn for name, _, fn in TOOLS}
 LABEL = {name: label for name, label, _ in TOOLS}
@@ -3167,7 +3225,7 @@ if __name__ == "__main__":
                 usage()
                 sys.exit(2)
             fn(*sys.argv[2:])
-            if fn not in (t_auto, t_harden):   # questi gestiscono il TRACE da se'
+            if fn not in (t_auto, t_harden, harden_audit):   # questi gestiscono il TRACE da se'
                 dump_trace()
         else:
             home()

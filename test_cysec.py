@@ -11,6 +11,12 @@ m = importlib.util.module_from_spec(_spec)
 _loader.exec_module(m)
 
 
+def test_audit_registered():
+    # l'audit hardening e' raggiungibile da CLI (./solver audit) ed e' chiamabile
+    assert "audit" in m.CLI
+    assert callable(m.harden_audit)
+
+
 def test_elevate_bool_role_num():
     assert "true" in m.elevate("false")
     assert "admin" in m.elevate("user")
