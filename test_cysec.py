@@ -168,6 +168,19 @@ def test_tamper_json():
     assert m._tamper_json({"role": "user"})["role"] == "admin"
 
 
+def test_forge_swaps_our_identity():
+    # cookie = base64("a-b-NOSTRO_USER"): va ribaltato a '...-admin' (Cookiemonster)
+    import base64 as _b
+    old = m._LOGIN_USER
+    m._LOGIN_USER = "sas123sas"
+    try:
+        val = _b.b64encode(b"1-2-sas123sas").decode()
+        want = _b.b64encode(b"1-2-admin").decode()
+        assert want in m._forge_variants(val)
+    finally:
+        m._LOGIN_USER = old
+
+
 def test_juggle_variants():
     form = {"action": "/i.php", "method": "POST",
             "fields": [("password", "password", ""), ("login", "submit", "Go"),
