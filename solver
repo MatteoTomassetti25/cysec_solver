@@ -86,7 +86,14 @@ TRACE = []
 WIN = []    # comandi STRETTAMENTE necessari alla flag (percorso vincente): sottoinsieme di TRACE
 HIT = []    # parallelo a TRACE: True se QUELLA richiesta ha restituito una flag nella risposta
 VERBOSE = False   # in automatico stampiamo SOLO la flag (o il menu): -v per i dettagli
-LIVE = False      # guidato: eco di OGNI richiesta (metodo, url, stato) mentre gira
+LIVE = False      # guidato: eco delle richieste INTERESSANTI mentre gira (non tutte)
+_LIVE_SEEN = set()  # firme (metodo,path,stato,len) gia' mostrate nel giro guidato (dedup)
+_LIVE_N = [0]       # quante richieste nel giro guidato corrente (per il sommario)
+_LIVE_CAP = 250     # tetto richieste per pista: evita di intasare il sito con migliaia di prove
+
+
+class _Budget(BaseException):   # BaseException: non la ingoia un 'except Exception' interno
+    """Sollevata quando una pista supera il tetto di richieste."""
 
 
 def vprint(*a, **k):
@@ -944,6 +951,7 @@ def _fill_login(form, user, pw, keep=None):
 
 
 AUTHED = {}  # inventario dell'area riservata, se il login e' riuscito (per la guida)
+_TARGET = ""  # URL analizzato nel giro corrente (per autenticarsi nel guidato)
 _LOGIN_USER = ""  # username con cui abbiamo registrato/loggato (per lo swap->admin)
 _AUTH_MARKERS = ("logout", "bilancio", "saldo", "carrello", "dashboard", "profil",
                  "benvenut", "bentorn", "welcome", "shop", "esci", "account")
@@ -1441,6 +1449,10 @@ def _robots(base):
 
 def http(url, data=None, method=None, headers=None, timeout=15, note=None):
     """GET/POST mantenendo i cookie. Ritorna (status, headers, body, elapsed_s)."""
+    if LIVE:                                  # tetto richieste per pista (prima di sprecare rete)
+        if _LIVE_N[0] >= _LIVE_CAP:
+            raise _Budget()
+        _LIVE_N[0] += 1
     if isinstance(data, dict):
         data = urllib.parse.urlencode(data).encode()
     hdrs = {"User-Agent": "cysec"}
@@ -1469,10 +1481,18 @@ def http(url, data=None, method=None, headers=None, timeout=15, note=None):
     del SEEN[:-60]
     if FLAG_RE.search(bb or "") or FLAG_RE.search(str(hh)):
         HIT[-1] = True                       # questa richiesta ha restituito la flag
-    if LIVE:                                  # guidato: mostra la richiesta reale e l'esito
-        sig = next((f for f in FLAG_RE.findall(bb or "")), "")
-        print(f"      -> {m} {url}  [{st}] {len(bb or '')}b"
-              + (f"   <<< FLAG: {sig}" if sig else ""))
+    if LIVE:                                  # guidato: mostra SOLO cio' che e' interessante
+        path = urllib.parse.urlsplit(url).path or "/"
+        flag = next((f for f in FLAG_RE.findall(bb or "")), "")
+        loc = hh.get("Location", "") if isinstance(hh, dict) else ""
+        sig = (m, path, st, len(bb or ""))
+        if flag:                              # la flag: sempre
+            print(f"      -> [FLAG] {m} {path}   {flag}")
+        elif sig not in _LIVE_SEEN:           # risposta nuova (stato/dimensione mai visti): una volta
+            _LIVE_SEEN.add(sig)
+            if st != 404:                     # i 404 (path inesistenti) restano solo nel TRACE
+                print(f"      -> {m} {path}  [{st}] {len(bb or '')}b"
+                      + (f"  -> {urllib.parse.urlsplit(loc).path or loc}" if loc else ""))
     return st, hh, bb, time.time() - start
 
 
@@ -2386,6 +2406,8 @@ def t_auto(url=None):
     TRACE.clear()                      # ogni analisi riparte pulita (comandi/script)
     WIN.clear()
     HIT.clear()
+    global _TARGET
+    _TARGET = url
     print(f"\n[*] analizzo {url} ...")
     pages, flags, frags = crawl(url)
     if not pages:
@@ -2453,8 +2475,8 @@ def _solved_menu():
 def _guided_menu(alts, mode):
     """Stampa il menu numerato pulito e gestisce il loop di azioni (comune a web e
     hardening): numero=passi, t=comandi fatti, s=salva script, e=edita, r=pagine."""
-    print("\nNessuna flag in automatico — scegli una pista: il tool PROVA da solo a"
-          "\narrivare alla flag e ti mostra ogni richiesta (scrivi il numero):\n")
+    _box("Nessuna flag in automatico — scegli una pista",
+         "il tool prova da solo (login incluso) e mostra solo le risposte utili")
     for i, a in enumerate(alts, 1):
         tag = "" if a.get("run") else "   (solo passi manuali)"
         print(f"  {i:>2}. {a['t']}{tag}")
@@ -2482,20 +2504,38 @@ def _guided_menu(alts, mode):
             print(" scelta non valida")
 
 
+def _ensure_session(start, got):
+    """Generico: se l'app e' dietro login e non siamo ancora dentro, registra+accede
+    (sessione nel jar condiviso) cosi' le prove della pista girano da AUTENTICATO,
+    invece di sbattere su 'please log in'. Usa i form username/password trovati."""
+    if AUTHED or not start:
+        return
+    inv = inventory(crawl(start)[0])
+    if any(ty == "password" for f in inv["forms"] for _, ty, _ in f["fields"]):
+        vprint("  [i] l'app ha un login: registro+accedo prima di provare la pista")
+        attack_login_flow(start, inv, got)
+
+
 def _guided_try(i, a):
-    """ESEGUE la pista scelta dal vivo contro il sito: mostra ogni richiesta reale e,
-    se funziona, stampa la flag. Se non basta, mostra i comandi veri tentati + i passi
-    manuali. E' questo che porta davvero alla flag, non il copia-incolla generico."""
+    """ESEGUE la pista scelta dal vivo contro il sito: si autentica se serve, mostra
+    SOLO le richieste interessanti e, se funziona, la flag. Se non basta, mostra pochi
+    comandi veri + i passi manuali. Tutte le richieste restano in 't' / salvabili con 's'."""
     global LIVE, VERBOSE
     if not a.get("run"):
         _print_alt(i, a)               # voce senza esecuzione: solo guida manuale
         return
-    print(f"\n--- {i}) {a['t']} — eseguo le prove (ogni riga '->' e' una richiesta reale) ---")
+    print(f"\n--- {i}) {a['t']} — provo dal vivo (mostro solo le risposte utili) ---")
     got = set()
     _SHOWN.clear()                     # cosi' la flag viene ristampata anche se gia' vista
+    _LIVE_SEEN.clear()
+    _LIVE_N[0] = 0
     n0, LIVE, VERBOSE = len(TRACE), True, True
     try:
-        a["run"](got)
+        _ensure_session(_TARGET, got)  # login automatico se l'app e' gated
+        if not got:
+            a["run"](got)
+    except _Budget:
+        print(f"      (fermato a {_LIVE_CAP} richieste per non intasare il sito; vedi tutto con 't')")
     except Exception as e:
         print(f"      (errore durante le prove: {e})")
     finally:
@@ -2507,11 +2547,13 @@ def _guided_try(i, a):
         print("  (salva lo script con 's' per la consegna)")
         return
     tried = TRACE[n0:]
-    print(f"\n  nessuna flag da questa pista ({len(tried)} richieste provate). "
-          "Comandi REALI tentati sul sito (copia-incolla, adattali a mano):")
-    for note, cmd in tried[-8:]:
-        print(f"    $ {cmd}")
-    print("  Se neanche a mano esce, apri i passi manuali qui sotto:")
+    print(f"\n  nessuna flag da questa pista ({_LIVE_N[0]} richieste; vedile tutte con 't', "
+          "salvale con 's').")
+    if tried:
+        print("  Ultimi comandi reali tentati (copia-incolla, adattali a mano):")
+        for note, cmd in tried[-5:]:
+            print(f"    $ {cmd}")
+    print("  Se non basta, ecco i passi manuali:")
     _print_alt(i, a)
 
 
