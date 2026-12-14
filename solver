@@ -171,9 +171,17 @@ def edit_script(path="solve.sh"):
     if not ed:
         print(f"  (nessun editor trovato: apri ./{path} a mano)")
         return
+    env = os.environ.copy()
+    term = env.get("TERM", "")
+    # se il TERM corrente non e' riconosciuto dalla macchina (es. xterm-ghostty su
+    # una VM senza quel terminfo), ncurses/nano fallisce: ripiega su xterm-256color.
+    if term and shutil.which("infocmp") and subprocess.run(
+            ["infocmp", term], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL).returncode != 0:
+        env["TERM"] = "xterm-256color"
     print(f"  apro ./{path} in {ed}  (salva ed esci per tornare al menu)")
     try:
-        subprocess.call([ed, path])
+        subprocess.call([ed, path], env=env)
     except Exception as e:
         print(f"  (impossibile aprire l'editor: {e})")
 
