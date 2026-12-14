@@ -6,8 +6,9 @@ Zero installazione: SOLO libreria standard Python 3 (gia' presente su Debian 13)
 
 Uso:
     ./solver                     TUI: scegli 1) attacco WEB (inserisci URL) o 2) HARDENING
-    ./solver <url>               analisi web automatica: SOLO la flag se trovata,
-                                 altrimenti un menu numerato per riprovare in modo guidato
+    ./solver <url> [allegato]    analisi web automatica: SOLO la flag se trovata,
+                                 altrimenti un menu numerato. Se dai l'allegato col
+                                 sorgente (zip/tar/dir) lo legge PRIMA (white-box, no-IA)
     ./solver harden [topic]      sezione hardening di sistema
     ./solver <tool> <url> [...]  esecuzione diretta di un singolo tool (avanzato)
 
@@ -2888,12 +2889,26 @@ def _print_alt(i, a):
         print(f"    > {s}")
 
 
-def t_auto(url=None):
+def t_auto(url=None, src=None):
     """Analizza l'URL per TIPOLOGIA: discovery -> inventario input -> attacchi per
-    tecnica. Output pulito: SOLO la flag se trovata, altrimenti il menu guidato."""
+    tecnica. Output pulito: SOLO la flag se trovata, altrimenti il menu guidato.
+    Se passi (o indichi) un allegato col sorgente, lo analizza PRIMA (white-box)."""
     url = url if url is not None else ask("URL del sito da attaccare: ")
     if not url:
         return
+    if src is None and sys.stdin.isatty():     # subito dopo l'URL: allegato opzionale
+        src = ask("Path allegato sorgente (zip/tar/dir, Invio per saltare): ")
+    if src:
+        src = os.path.expanduser(src.strip())
+        if os.path.exists(src):
+            print(f"\n[*] sorgente allegato: {src}  (analisi statica, no-IA)")
+            _src = _read_source(src)
+            if _src:
+                _print_source(_scan_source(_src), _src)
+            else:
+                print("  [-] allegato illeggibile/vuoto: proseguo black-box")
+        else:
+            print(f"  [-] allegato '{src}' inesistente: proseguo black-box")
     if not re.match(r'^https?://', url):
         url = "http://" + url
     _cj.clear()
@@ -4200,8 +4215,8 @@ def menu():
 
 def usage():
     print("Uso: ./solver                 TUI (web / hardening)")
-    print("     ./solver <url>           analisi web automatica diretta")
-    print("     ./solver source <path>   analizza il SORGENTE allegato (zip/tar/dir): flag/secret/rotte/sink")
+    print("     ./solver <url> [allegato] analisi web; se dai il sorgente (zip/tar/dir) lo legge PRIMA (white-box)")
+    print("     ./solver source <path>   analizza SOLO il SORGENTE allegato: flag/secret/rotte/sink")
     print("     ./solver harden          hardening di sistema")
     print("     ./solver es [n]          genera lo script di consegna dell'esercizio n (lista se senza n)")
     print("     ./solver audit           audit read-only del sistema (SUID, sudo, porte, docker...)")
@@ -4231,7 +4246,8 @@ if __name__ == "__main__":
                     print("\n  uso: ./solver es <numero>   (scrive esNN_*.sh nella cartella)")
                 sys.exit(0)
             if name not in CLI and (re.match(r'^https?://', name) or "." in name or ":" in name):
-                t_auto(name)   # il TRACE resta a parte: si vede col comando 't' nel menu
+                # ./solver <url> [allegato]   (il path del sorgente subito dopo l'URL)
+                t_auto(name, sys.argv[2] if len(sys.argv) > 2 else None)
                 sys.exit(0)
             fn = CLI.get(name)
             if not fn:
