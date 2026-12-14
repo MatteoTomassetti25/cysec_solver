@@ -287,6 +287,29 @@ def test_gen_esercizio_writes_runnable_script():
         os.chdir(cwd)
 
 
+def test_es_edit_menu_save_as():
+    import os, tempfile
+    cwd = os.getcwd()
+    d = tempfile.mkdtemp()
+    os.chdir(d)
+
+    class _Stdin:
+        def isatty(self): return True
+
+    old_stdin, old_ask = m.sys.stdin, m.ask
+    answers = iter(["n", "mio_es.sh", "0"])     # salva con altro nome, poi esci
+    m.ask = lambda *a, **k: next(answers)
+    m.sys.stdin = _Stdin()
+    try:
+        fn = m.gen_esercizio(0)
+        m._es_edit_menu(fn)
+        assert os.path.exists("mio_es.sh")                 # script copiato
+        assert os.path.exists("mio_es_descrizione.txt")    # descrizione copiata
+    finally:
+        m.ask, m.sys.stdin = old_ask, old_stdin
+        os.chdir(cwd)
+
+
 if __name__ == "__main__":
     import sys
     n = 0

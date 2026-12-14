@@ -2909,6 +2909,36 @@ def gen_esercizio(n, save=True):
     return fn
 
 
+def _es_edit_menu(fn):
+    """Dopo aver generato lo script di un esercizio: vedi / edita / salva con altro nome."""
+    import os
+    import shutil
+    if not sys.stdin.isatty():
+        return
+    while True:
+        c = ask(f"\n [{fn}]  v=vedi  e=edita  n=salva con altro nome  0=continua > ").strip().lower()
+        if c in ("0", ""):
+            break
+        if c == "v":
+            print("\n" + open(fn).read())
+        elif c == "e":
+            edit_script(fn)                       # apre $EDITOR/nano; salva ed esci per tornare
+        elif c == "n":
+            new = ask(" nuovo nome file (.sh) > ").strip()
+            if not new:
+                continue
+            if not new.endswith(".sh"):
+                new += ".sh"
+            shutil.copy(fn, new)
+            os.chmod(new, 0o755)
+            d = fn[:-3] + "_descrizione.txt"      # porta con se' anche la descrizione
+            if os.path.exists(d):
+                shutil.copy(d, new[:-3] + "_descrizione.txt")
+            print(f" salvato -> ./{new} (+ descrizione)")
+        else:
+            print(" scelta non valida")
+
+
 def _harden_show(sel):
     """Stampa i comandi dei topic scelti e li aggiunge allo script (senza duplicati)."""
     for k in sel:
@@ -2955,7 +2985,8 @@ def t_harden(topic=None):
                 for i in range(len(ESERCIZI)):
                     gen_esercizio(i)
             elif s.isdigit() and 1 <= int(s) <= len(ESERCIZI):
-                gen_esercizio(int(s) - 1)
+                fn = gen_esercizio(int(s) - 1)
+                _es_edit_menu(fn)
         elif c == "a":
             _harden_show(keys)
         elif c == "t":
