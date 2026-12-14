@@ -2419,11 +2419,14 @@ def _alternatives(url, inv, frags, cand=None, pages=None):
                    f"tok = '{_tv}'",
                    "def solve(mode):",
                    "    for i in range(10**8):",
-                   "        n = str(i); h = hashlib.sha256((tok+n if mode=='B' else n).encode()).hexdigest()",
-                   "        if (h.startswith(tok) if mode=='A' else h.startswith('0'*len(tok))): return n",
-                   "print('A =', solve('A'))   # sha256(nonce) inizia col token",
-                   "print('B =', solve('B'))   # hashcash: sha256(token+nonce) inizia con zeri",
-                   "# invia il nonce giusto nel campo 'pow' del form, insieme agli altri campi"]
+                   "        n = str(i)",
+                   "        h = hashlib.sha256((tok + n if mode == 'hashcash' else n).encode()).hexdigest()",
+                   "        if {'suf': h.endswith(tok), 'pre': h.startswith(tok),",
+                   "             'hashcash': h.startswith('0' * len(tok))}[mode]:",
+                   "            return n",
+                   "for mode in ('suf', 'pre', 'hashcash'):   # suf = sha256(N) FINISCE col token",
+                   "    print(mode, '=', solve(mode))         # prova il nonce che NON da' 'Pow errata'",
+                   "# invia il nonce giusto nel campo 'pow' insieme agli altri campi del form"]
         if _oob:
             term += ["# OOB: l'app VISITA un URL che dai tu (bot/XSS/SSRF). Headless non basta:",
                      "python3 -m http.server 8000        # sul TUO host raggiungibile",
