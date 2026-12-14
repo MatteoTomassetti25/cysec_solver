@@ -268,6 +268,22 @@ def test_http_records_jar_cookie():
         m._cj.clear(); m.TRACE.clear(); m.HIT.clear()
 
 
+def test_gen_esercizio_writes_runnable_script():
+    import os, tempfile
+    cwd = os.getcwd()
+    d = tempfile.mkdtemp()
+    os.chdir(d)
+    try:
+        fn = m.gen_esercizio(0)              # primo esercizio
+        s = open(fn).read()
+        assert s.startswith("#!/usr/bin/env bash")
+        assert "set -euo pipefail" in s
+        assert "[VERIFICA]" in s             # ogni script finisce con una verifica
+        assert os.access(fn, os.X_OK)        # eseguibile
+    finally:
+        os.chdir(cwd)
+
+
 if __name__ == "__main__":
     import sys
     n = 0
