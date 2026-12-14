@@ -2651,9 +2651,6 @@ HARDEN = {
 # ---------------------------------------------------------------------------
 _ES_HDR = (
     "#!/usr/bin/env bash\n"
-    "# Script di consegna generato da ./solver - esame Hardening (Debian 13).\n"
-    "# Lancialo DALLA HOME dell'utente fornito (ha sudo NOPASSWD).\n"
-    "# Adatta i PARAMETRI qui sotto, poi provalo su uno SNAPSHOT/clone pulito.\n"
     "set -euo pipefail\n\n"
 )
 
