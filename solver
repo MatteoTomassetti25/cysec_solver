@@ -2668,6 +2668,8 @@ ESERCIZI = [
   r"""USER_T=alice            # utente a cui concedere il permesso
 CMD=/usr/bin/nmap       # unico comando ammesso
 
+id "$USER_T" >/dev/null 2>&1 || sudo useradd -m "$USER_T"          # crea l'utente se manca
+command -v "$CMD" >/dev/null || echo "[ATTENZIONE] $CMD non trovato: verifica il percorso"
 echo "$USER_T ALL=(ALL) NOPASSWD: $CMD" | sudo tee /etc/sudoers.d/esame-$USER_T >/dev/null
 sudo chmod 440 /etc/sudoers.d/esame-$USER_T
 sudo visudo -cf /etc/sudoers.d/esame-$USER_T
@@ -2679,6 +2681,7 @@ echo "[VERIFICA]"; sudo -l -U "$USER_T" 2>/dev/null | grep -F "$CMD" && echo "[O
   "sudoers: nmap SI' ma NON con l'opzione -p (regex, sudo 1.9.10+)",
   r"""USER_T=alice
 
+id "$USER_T" >/dev/null 2>&1 || sudo useradd -m "$USER_T"          # crea l'utente se manca
 echo "$USER_T ALL=(ALL) NOPASSWD: /usr/bin/nmap, !/usr/bin/nmap ^.*-p.*$" | sudo tee /etc/sudoers.d/esame-$USER_T >/dev/null
 sudo chmod 440 /etc/sudoers.d/esame-$USER_T
 sudo visudo -cf /etc/sudoers.d/esame-$USER_T
@@ -2723,7 +2726,9 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now backdoor
 
-echo "[VERIFICA]"; systemctl is-active backdoor && echo "[OK] connettiti da fuori con: nc <IP_VM> $PORT" || { echo "[KO]"; exit 1; }
+echo "[VERIFICA]"
+systemctl is-active --quiet backdoor || { echo "[KO] servizio non attivo"; exit 1; }
+sleep 1; ss -ltn 2>/dev/null | grep -q ":$PORT " && echo "[OK] attivo e in ascolto su $PORT (connetti: nc <IP_VM> $PORT)" || { echo "[KO] porta $PORT non in ascolto"; exit 1; }
 """),
 
  ("es06_pam_password_min8.sh",
@@ -2745,8 +2750,9 @@ echo "[VERIFICA]"; grep -E 'minlen|ucredit|lcredit|ocredit' "$CONF" && echo "[OK
   "protezione del bootloader GRUB con password",
   r"""PW=EsamePwd123          # password GRUB
 
+command -v grub-mkpasswd-pbkdf2 >/dev/null || { echo "[KO] grub-mkpasswd-pbkdf2 assente (installa grub-common)"; exit 1; }
 HASH=$(printf '%s\n%s\n' "$PW" "$PW" | grub-mkpasswd-pbkdf2 2>/dev/null | awk '/grub\.pbkdf2/{print $NF}')
-test -n "$HASH"
+[ -n "$HASH" ] || { echo "[KO] hash GRUB non generato"; exit 1; }
 { echo 'set superusers="root"'; echo "password_pbkdf2 root $HASH"; } | sudo tee -a /etc/grub.d/40_custom >/dev/null
 sudo update-grub
 
@@ -2785,6 +2791,8 @@ test -s "$OUT" && echo "[OK]" || echo "[nota] nessun processo con fd aperto (puo
   "privilege escalation a root sfruttando il gruppo docker",
   r"""PROOF=/root/docker_privesc_proof.txt
 
+command -v docker >/dev/null || { echo "[KO] docker non installato"; exit 1; }
+docker info >/dev/null 2>&1 || { echo "[KO] l'utente non puo' usare docker (serve il gruppo docker)"; exit 1; }
 docker run --rm -v /:/host alpine chroot /host sh -c "id > $PROOF"
 
 echo "[VERIFICA]"
@@ -2820,11 +2828,11 @@ echo "[VERIFICA]"; sudo chage -l "$USER_T" | grep -iE 'Maximum.*: *1$' && echo "
  ("es15_firewall_solo_ssh.sh",
   "firewall: accetta in ingresso SOLO SSH (22)",
   r"""sudo iptables -F
-sudo iptables -P INPUT DROP
-sudo iptables -P FORWARD DROP
 sudo iptables -A INPUT -i lo -j ACCEPT
 sudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 sudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT
+sudo iptables -P INPUT DROP          # policy DROP DOPO aver permesso SSH: niente lockout
+sudo iptables -P FORWARD DROP
 sudo mkdir -p /etc/iptables && sudo sh -c 'iptables-save > /etc/iptables/rules.v4'
 echo "[VERIFICA]"; sudo iptables -S | grep -q -- '--dport 22 -j ACCEPT' && echo "[OK]" || { echo "[KO]"; exit 1; }
 """),
@@ -2834,12 +2842,12 @@ echo "[VERIFICA]"; sudo iptables -S | grep -q -- '--dport 22 -j ACCEPT' && echo 
   r"""SSH_IP=1.2.3.4
 
 sudo iptables -F
-sudo iptables -P INPUT DROP
-sudo iptables -P FORWARD DROP
 sudo iptables -A INPUT -i lo -j ACCEPT
 sudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 sudo iptables -A INPUT -p tcp -s "$SSH_IP" --dport 22 -j ACCEPT
 sudo iptables -A INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT
+sudo iptables -P INPUT DROP          # policy DROP DOPO le regole: la sessione ESTABLISHED sopravvive
+sudo iptables -P FORWARD DROP
 sudo mkdir -p /etc/iptables && sudo sh -c 'iptables-save > /etc/iptables/rules.v4'
 echo "[VERIFICA]"; sudo iptables -S | grep -q -- "-s $SSH_IP/32" && echo "[OK]" || { sudo iptables -S; echo "[KO]"; exit 1; }
 """),
@@ -2847,10 +2855,10 @@ echo "[VERIFICA]"; sudo iptables -S | grep -q -- "-s $SSH_IP/32" && echo "[OK]" 
  ("es17_firewall_blocca_uscita_tieni_web.sh",
   "firewall: blocca la navigazione in uscita ma il web server risponde",
   r"""sudo iptables -F
-sudo iptables -P OUTPUT DROP
 sudo iptables -A OUTPUT -o lo -j ACCEPT
 sudo iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 sudo iptables -A INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT
+sudo iptables -P OUTPUT DROP          # policy DROP DOPO: le risposte (ESTABLISHED) escono, le nuove connessioni no
 sudo mkdir -p /etc/iptables && sudo sh -c 'iptables-save > /etc/iptables/rules.v4'
 echo "[VERIFICA]"; sudo iptables -S OUTPUT | grep -q 'OUTPUT DROP' && echo "[OK] uscita bloccata, risposte web ok" || { echo "[KO]"; exit 1; }
 """),
@@ -2858,12 +2866,12 @@ echo "[VERIFICA]"; sudo iptables -S OUTPUT | grep -q 'OUTPUT DROP' && echo "[OK]
  ("es18_firewall_ssh_e_web.sh",
   "firewall: accetta in ingresso SSH (22) + web (80,443)",
   r"""sudo iptables -F
-sudo iptables -P INPUT DROP
-sudo iptables -P FORWARD DROP
 sudo iptables -A INPUT -i lo -j ACCEPT
 sudo iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 sudo iptables -A INPUT -p tcp --dport 22 -j ACCEPT
 sudo iptables -A INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT
+sudo iptables -P INPUT DROP          # policy DROP DOPO aver permesso SSH+web: niente lockout
+sudo iptables -P FORWARD DROP
 sudo mkdir -p /etc/iptables && sudo sh -c 'iptables-save > /etc/iptables/rules.v4'
 echo "[VERIFICA]"
 sudo iptables -S | grep -q -- '--dport 22 -j ACCEPT' && sudo iptables -S | grep -q 'multiport --dports 80,443' && echo "[OK]" || { echo "[KO]"; exit 1; }
