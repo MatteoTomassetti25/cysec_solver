@@ -32,6 +32,12 @@ def test_logic_gate_signals():
     # non seguire i link di logout (altrimenti il crawler autenticato si disconnette)
     assert m._SKIP_LINK.search("/logout") and m._SKIP_LINK.search("/user/sign-out")
     assert not m._SKIP_LINK.search("/dashboard")
+    # POW: il nonce trovato deve davvero soddisfare lo schema (prefisso corto per velocita')
+    import hashlib
+    n = m._pow_nonce("ab", "suf")
+    assert n and hashlib.sha256(n.encode()).hexdigest().endswith("ab")
+    n = m._pow_nonce("a", "pre")
+    assert n and hashlib.sha256(n.encode()).hexdigest().startswith("a")
 
 
 def test_scenari_generate(tmp_path=None):
