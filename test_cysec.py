@@ -445,6 +445,30 @@ def test_signed_cookie_crack_forge():
     m._SRC_SECRETS.discard("sup3rs3cr3t")
 
 
+def test_idor_enumeration_live():
+    # IDOR generale: enumera /api/note/<id> (dai nomi comuni, senza link) e trova la flag
+    import http.server, socketserver, threading
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            if self.path == "/api/note/5":
+                b, code = b'{"id":5,"content":"flag{idor_ok}"}', 200
+            elif self.path.startswith("/api/note/"):
+                b, code = b'{"id":0,"content":"altro"}', 200
+            else:
+                b, code = b'nope', 404
+            self.send_response(code); self.end_headers(); self.wfile.write(b)
+    srv = socketserver.TCPServer(("127.0.0.1", 0), H)
+    port = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True); th.start()
+    try:
+        got = set()
+        m.attack_idor(f"http://127.0.0.1:{port}/", [{"body": ""}], got)
+        assert got == {"flag{idor_ok}"}
+    finally:
+        srv.shutdown()
+
+
 if __name__ == "__main__":
     import sys
     n = 0
