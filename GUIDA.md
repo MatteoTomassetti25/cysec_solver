@@ -2,11 +2,22 @@
 
 ## Bootstrap d’esame (fai questo per primo)
 
-Scenario: le challenge girano in **container/VM headless**; tu lavori
-dal **desktop Debian 13**. Internet è consentito, l’IA no. Obiettivo:
-essere operativo in 2 minuti, con **il tool e questa guida** sulla
-macchina. Se il tool non si può usare, la Parte I e la Parte II bastano
-da sole (§0.5 spiega il metodo manuale).
+Scenario: le challenge girano in **container/VM headless** (VirtualBox o
+container); tu lavori dal **desktop Debian** dell’aula. Internet è
+consentito, l’IA no. Obiettivo: essere operativo in 2 minuti, con **il
+tool e questa guida** sulla macchina. Se il tool non si può usare, la
+Parte I e la Parte II bastano da sole (§0.5 spiega il metodo manuale).
+
+> **Com’è fatta la prova (pratica, 1h30).** 4 esercizi: **2 CTF web**
+> (dalla lista OliCyber del prof — i titoli **in grassetto** su Moodle
+> sono i più probabili) + **2 hardening** (dalla lista di domande sulla
+> sicurezza del sistema). **Ne bastano 3 su 4**: scegli i 3 che ti
+> riescono meglio. Consegna: per ogni esercizio uno **script bash** +
+> una **descrizione** (la descrizione di solito non la leggono, ma se i
+> comandi sono sbagliati sì). Su **VirtualBox non c’è copia-incolla**:
+> apri **subito SSH** (§0.1) così lavori dal terminale del desktop e
+> incolli normalmente. La teoria è a parte (~5 domande aperte, 1h).
+> *(Controlla la mail organizzativa del prof.)*
 
 ### 0.1 Connetti via SSH
 
@@ -674,9 +685,11 @@ adattare, i comandi con `sudo`, e una **verifica finale** che stampa
 ./solver es 1
 ```
 
-Il primo elenca gli esercizi, il secondo scrive `es01_*.sh` nella
-cartella. Dalla TUI: `2` (HARDENING) → `g` → numero (o `a` per tutti).
-Poi il flusso di consegna:
+Il primo elenca gli esercizi, il secondo scrive `es01_*.sh` **e**
+`es01_*_descrizione.txt` (il prof chiede **script + descrizione**: la
+descrizione di solito non la leggono, ma se i comandi sono sbagliati
+sì). Dalla TUI: `2` (HARDENING) → `g` → numero (o `a` per tutti). Flusso
+di consegna:
 
 ``` bash
 nano es01_sudo_un_comando.sh

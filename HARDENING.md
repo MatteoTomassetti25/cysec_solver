@@ -115,8 +115,9 @@ La consegna è **uno script bash per esercizio**. Il solver li genera già pront
 ./solver es 1
 ```
 
-Il primo elenca gli esercizi, il secondo scrive `es01_*.sh` nella cartella. Dalla TUI: `2`
-(HARDENING) → `g` → numero (o `a` per tutti). Poi il flusso di consegna:
+Il primo elenca gli esercizi, il secondo scrive `es01_*.sh` **e** `es01_*_descrizione.txt`
+(il prof chiede **script + descrizione**: la descrizione di solito non la leggono, ma se i comandi
+sono sbagliati sì). Dalla TUI: `2` (HARDENING) → `g` → numero (o `a` per tutti). Flusso di consegna:
 
 ```bash
 nano es01_sudo_un_comando.sh
