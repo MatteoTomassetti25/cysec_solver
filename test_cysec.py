@@ -38,6 +38,9 @@ def test_logic_gate_signals():
     assert n and hashlib.sha256(n.encode()).hexdigest().endswith("ab")
     n = m._pow_nonce("a", "pre")
     assert n and hashlib.sha256(n.encode()).hexdigest().startswith("a")
+    # stessa-rete: riconosce IP privati vs pubblici
+    assert m._is_private("10.1.2.3") and m._is_private("192.168.0.9") and m._is_private("172.16.5.5")
+    assert not m._is_private("8.8.8.8") and not m._is_private("")
 
 
 def test_scenari_generate(tmp_path=None):
