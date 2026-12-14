@@ -42,6 +42,9 @@ import socket
 import hashlib
 import binascii
 import threading
+import os
+import zipfile
+import tarfile
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -3931,8 +3934,148 @@ def t_scenari(which=None):
             print(" scelta non valida")
 
 
+# ================= analisi STATICA del sorgente allegato (NIENTE IA) =================
+# Molte challenge web danno in allegato il sorgente dell'app. Leggerlo con regex NON e'
+# IA (e' analisi statica), quindi e' lecito all'esame, e fa passare da black-box a
+# white-box: flag/secret/schema PoW/rotte/campi/sink pericolosi -> sai cosa attaccare.
+_SRC_SKIP = re.compile(r'(?i)\.(png|jpe?g|gif|ico|pdf|zip|gz|tgz|tar|woff2?|ttf|eot|'
+                       r'mp[34]|webp|pyc|so|class|jar|bin|exe|dll|lock|map)$')
+_SRC_MAXF = 400            # ponytail: un'app CTF non ha piu' file utili di cosi'
+_SRC_MAXB = 400_000        # per file
+
+def _read_source(path):
+    """Legge i file di testo dell'allegato SENZA estrarre su disco: zip/tar letti in
+    memoria (niente zip-slip, non eseguo nulla), dir/file letti diretti.
+    -> {percorso_relativo: testo}."""
+    out = {}
+    def add(name, data):
+        if (len(out) >= _SRC_MAXF or _SRC_SKIP.search(name)
+                or b'\x00' in data[:4096] or len(data) > _SRC_MAXB):
+            return
+        out[name] = data.decode("utf-8", "replace")
+    try:
+        if os.path.isdir(path):
+            for root, _, fns in os.walk(path):
+                for fn in fns:
+                    fp = os.path.join(root, fn)
+                    try:
+                        with open(fp, "rb") as f:
+                            add(os.path.relpath(fp, path), f.read())
+                    except Exception:
+                        pass
+        elif zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as z:
+                for info in z.infolist():
+                    if not info.is_dir():
+                        try: add(info.filename, z.read(info))
+                        except Exception: pass
+        elif tarfile.is_tarfile(path):
+            with tarfile.open(path) as t:
+                for m in t.getmembers():
+                    if m.isfile():
+                        try: add(m.name, t.extractfile(m).read())
+                        except Exception: pass
+        else:
+            with open(path, "rb") as f:
+                add(os.path.basename(path), f.read())
+    except Exception as e:
+        print(f"[-] errore lettura allegato: {e}")
+    return out
+
+# (etichetta, priorita' [0=max], regex). Pattern generici, non legati a una challenge.
+_SRC_PATTERNS = [
+ ("FLAG in chiaro", 0, re.compile(r'(?:flag|oli|ctf|cysec)\{[^}\n]{1,120}\}', re.I)),
+ ("dove sta la flag", 1, re.compile(
+    r'(?i)(open\(\s*[\'"][^\'"\n]*flag|environ(?:\.get)?[\(\[]\s*[\'"][^\'"\n]*flag'
+    r'|[\'"][^\'"\n]*flag[^\'"\n]*\.txt|\bFLAG\b\s*=\s*[\'"])')),
+ ("SECRET / chiave", 1, re.compile(
+    r'(?i)\b(secret_key|jwt[_-]?secret|secret|api[_-]?key|private[_-]?key|token|'
+    r'passw(?:or)?d)\b[\'"\]\s]*[:=]\s*[\'"][^\'"\n]{3,}[\'"]')),
+ ("schema Proof-of-Work", 1, re.compile(
+    r'(?i)(sha256|sha1|md5)\s*\([^\n]*?\)(?:\.hexdigest\(\))?\s*\.\s*(endswith|startswith)')),
+ ("RCE / deserializzazione", 2, re.compile(
+    r'(?i)(os\.system|subprocess\.|\.popen\(|\beval\(|\bexec\(|pickle\.loads|'
+    r'yaml\.load\b|__import__|unserialize\(|shell_exec\(|system\()')),
+ ("SQL (possibile SQLi)", 2, re.compile(
+    r'(?i)(execute\(|executemany\(|cursor\.|\bquery\(|SELECT\s+.+\s+FROM)')),
+ ("SSTI (template)", 2, re.compile(
+    r'(?i)(render_template_string|Template\(|env\.from_string|\{\{.{1,40}\}\})')),
+ ("confronto debole / magic hash", 2, re.compile(r'(==\s*md5\(|md5\([^)]*\)\s*==|strcmp\()')),
+ ("rotta / endpoint", 3, re.compile(
+    r'(?i)(@\w+\.(?:route|get|post|put|delete)\s*\(|app\.(?:get|post|put|delete|use)\s*\('
+    r'|router\.(?:get|post|put|delete)\s*\(|Route::(?:get|post|put|delete)\s*\()')),
+ ("campo input dell'utente", 3, re.compile(
+    r'(?i)(request\.(?:form|args|values|json|get_json|cookies|headers)\b'
+    r'|\$_(?:POST|GET|REQUEST|COOKIE)\[|req\.(?:body|query|params)\b)')),
+ ("check admin / gate flag", 3, re.compile(
+    r'(?i)(is_admin|is_staff|superuser|==\s*[\'"]admin[\'"]|role\s*==\s*[\'"]admin[\'"]'
+    r'|session\[[\'"](?:user|role|admin)[\'"]\])')),
+]
+_SQL_CONCAT = re.compile(r'''(\+|%[sd(]|\.format\(|f['"]|\$\{|\$\w+|\.\s*$)''')
+
+def _scan_source(files):
+    """-> {etichetta: [(prio, file, lineno, riga)]}. Una sola passata per riga."""
+    res = {}
+    for name, text in files.items():
+        for i, line in enumerate(text.splitlines(), 1):
+            s = line.strip()[:400]
+            if not s:
+                continue
+            for label, prio, rx in _SRC_PATTERNS:
+                if rx.search(s):
+                    extra = ("   <- concatena input: probabile SQLi"
+                             if label.startswith("SQL") and _SQL_CONCAT.search(s) else "")
+                    res.setdefault(label, []).append((prio, name, i, s + extra))
+    return res
+
+def _print_source(res, files):
+    if not res:
+        print("  nessun pattern interessante (forse non e' il sorgente dell'app, o e' offuscato).")
+        return
+    print(f"\n  letti {len(files)} file. Trovato (dal piu' utile):\n")
+    for label, hits in sorted(res.items(), key=lambda kv: min(p for p, *_ in kv[1])):
+        uniq = sorted(set(hits))[:12]
+        print(f"  == {label} ==")
+        for _, name, ln, line in uniq:
+            print(f"    {name}:{ln}: {line[:160]}")
+        print()
+    tips = [
+        ("FLAG in chiaro", "la flag e' NEL sorgente (sopra): copiala."),
+        ("SECRET / chiave", "secret trovato -> forgia il token: ./solver jwt  oppure  ./solver cookie"),
+        ("schema Proof-of-Work", "schema PoW esplicito -> ./solver oob lo risolve (stesso endswith/startswith)."),
+        ("SQL (possibile SQLi)", "query con input -> ./solver sqli '<url>?<param>=1'"),
+        ("RCE / deserializzazione", "sink RCE/deser -> command injection / gadget chain sul campo che ci arriva."),
+        ("SSTI (template)", "template con input -> prova {{7*7}} sul campo riflesso."),
+        ("campo input dell'utente", "usa i NOMI ESATTI dei campi visti sopra negli attacchi."),
+        ("check admin / gate flag", "raggiungi QUELLO stato (ruolo/sessione) per sbloccare la flag."),
+    ]
+    todo = [msg for lab, msg in tips if lab in res]
+    if todo:
+        print("  prossime mosse:")
+        for m in todo:
+            print("   - " + m)
+
+def t_source(path=None):
+    """Analizza STATICAMENTE il sorgente allegato (zip/tar/cartella/file): niente IA,
+    solo regex. Estrae flag, secret, schema PoW, rotte, nomi campi e sink pericolosi, e
+    ti dice cosa attaccare. Lecito all'esame (e' lettura statica, non un chatbot)."""
+    path = path if path is not None else ask("Percorso allegato (zip/tar/cartella/file): ")
+    if not path:
+        return
+    path = os.path.expanduser(path)
+    if not os.path.exists(path):
+        print("[-] percorso inesistente")
+        return
+    files = _read_source(path)
+    if not files:
+        print("[-] nessun file di testo leggibile nell'allegato")
+        return
+    _print_source(_scan_source(files), files)
+
+
 TOOLS = [
     ("auto", "Analisi automatica completa (URL -> tutto)", t_auto),
+    ("source", "Analizza il SORGENTE allegato (statico, no-IA): flag/secret/rotte/sink", t_source),
     ("sqli", "SQL Injection", t_sqli),
     ("xss", "XSS riflessa", t_xss),
     ("cmdi", "Command Injection", t_cmdi),
@@ -3961,6 +4104,7 @@ LABEL = {name: label for name, label, _ in TOOLS}
 # quando usare ogni tool (la guida "quale per cosa")
 HINTS = {
     "auto": "parti SEMPRE da qui: analizza l'URL e ti dice cosa provare",
+    "source": "hai l'allegato col SORGENTE? leggilo (statico, no-IA): trova flag/secret/schema PoW/rotte/campi/sink e ti dice cosa attaccare",
     "recon": "header, commenti, path nascosti, metodi",
     "spider": "sito 'vuoto': segue i link e raccoglie tutto",
     "scan": "quali porte TCP sono aperte",
@@ -3985,7 +4129,7 @@ HINTS = {
 
 # menu raggruppato per categoria
 GROUPS = [
-    ("Analisi (comincia da qui)", ["auto", "recon", "spider", "scan"]),
+    ("Analisi (comincia da qui)", ["auto", "source", "recon", "spider", "scan"]),
     ("Injection", ["sqli", "cmdi", "lfi"]),
     ("SSRF / XSS / CSRF", ["ssrf", "xss", "csrf"]),
     ("Sessioni e token", ["cookie", "jwt"]),
@@ -4057,6 +4201,7 @@ def menu():
 def usage():
     print("Uso: ./solver                 TUI (web / hardening)")
     print("     ./solver <url>           analisi web automatica diretta")
+    print("     ./solver source <path>   analizza il SORGENTE allegato (zip/tar/dir): flag/secret/rotte/sink")
     print("     ./solver harden          hardening di sistema")
     print("     ./solver es [n]          genera lo script di consegna dell'esercizio n (lista se senza n)")
     print("     ./solver audit           audit read-only del sistema (SUID, sudo, porte, docker...)")

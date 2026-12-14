@@ -362,6 +362,48 @@ def test_es_edit_menu_save_as():
         os.chdir(cwd)
 
 
+def test_source_static_scan():
+    # l'analisi statica del sorgente (no-IA) trova i fatti chiave in modo generale,
+    # e legge uno zip IN MEMORIA (niente estrazione su disco).
+    assert "source" in m.CLI
+    fake = {
+        "app.py": (
+            "app.config['SECRET_KEY'] = 'sup3r_s3cr3t'\n"
+            "@app.route('/buy', methods=['POST'])\n"
+            "def buy():\n"
+            "    name = request.form['item']\n"
+            "    cur.execute('SELECT * FROM p WHERE id=' + request.args.get('id'))\n"
+            "    if session['role'] == 'admin':\n"
+            "        return open('/flag.txt').read()\n"
+            "    os.system('ping ' + name)\n"
+        ),
+    }
+    res = m._scan_source(fake)
+    assert "SECRET / chiave" in res
+    assert "SQL (possibile SQLi)" in res
+    assert any("SQLi" in line for _, _, _, line in res["SQL (possibile SQLi)"])  # concat rilevato
+    assert "rotta / endpoint" in res
+    assert "campo input dell'utente" in res
+    assert "RCE / deserializzazione" in res
+    assert "dove sta la flag" in res
+    assert "check admin / gate flag" in res
+
+    import io, zipfile as _zf, tempfile, os as _os
+    fd, zp = tempfile.mkstemp(suffix=".zip")
+    _os.close(fd)
+    try:
+        with _zf.ZipFile(zp, "w") as z:
+            z.writestr("src/main.py", "flag{t3st_in_source}\nPFX=sha256(x).hexdigest().endswith('abc')\n")
+            z.writestr("logo.png", b"\x89PNG\x00\x00binary")      # binario: va saltato
+        files = m._read_source(zp)
+        assert "src/main.py" in files and "logo.png" not in files   # legge testo, salta binario
+        res2 = m._scan_source(files)
+        assert "FLAG in chiaro" in res2
+        assert "schema Proof-of-Work" in res2
+    finally:
+        _os.unlink(zp)
+
+
 if __name__ == "__main__":
     import sys
     n = 0

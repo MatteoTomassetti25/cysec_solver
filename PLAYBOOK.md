@@ -41,6 +41,21 @@ un certificato self-signed (`https://`) non è un problema.
 
 ---
 
+## Passo 0 — se la challenge ha un ALLEGATO (sorgente), leggilo PRIMA
+
+Molte challenge web danno in allegato il sorgente dell'app. Leggerlo è **analisi
+statica, non IA** (è lecito) e ti fa passare da *indovinare* a *sapere*:
+
+```bash
+./solver source PERCORSO_ALLEGATO   # zip / tar / cartella / file
+```
+
+Estrae (solo regex, legge lo zip in memoria, non esegue nulla): **flag** in chiaro o
+dov'è letta, **SECRET_KEY/JWT** (→ forgi il token), **schema PoW** (endswith/startswith),
+**rotte** e **nomi esatti dei campi**, **sink** pericolosi (SQL concatenato, `os.system`,
+`pickle`, `render_template_string`), e la **condizione che assegna la flag**. Poi ti dice
+quale attacco lanciare con quali parametri. Fai questo prima del triage black-box.
+
 ## Il metodo in 4 passi (leggi questo per primo)
 
 1. **Apri la challenge**, copia lo slug dall'URL (è la parte prima di `.challs.olicyber.it`) e
