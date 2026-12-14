@@ -161,9 +161,9 @@ def test_fill_login_keep_one_submit():
 
 def test_tamper_json():
     o = m._tamper_json({"username": "foo", "is_admin": 0})
-    assert o["is_admin"] == 1                                   # Useless login
-    cart = m._tamper_json({"flag": {"price": 100, "qty": 1, "item_id": 1}})
-    assert cart["flag"]["price"] == 1 and cart["flag"]["qty"] == 1  # meme shop (>0)
+    assert o["is_admin"] == 1                                   # flag booleano -> true
+    cart = m._tamper_json({"item": {"price": 100, "qty": 1, "item_id": 1}})
+    assert cart["item"]["price"] == 1 and cart["item"]["qty"] == 1  # prezzo/qty -> vantaggiosi
     assert m._tamper_json({"saldo": 10})["saldo"] == 999999          # ricco
     assert m._tamper_json({"role": "user"})["role"] == "admin"
 
@@ -402,6 +402,34 @@ def test_source_static_scan():
         assert "schema Proof-of-Work" in res2
     finally:
         _os.unlink(zp)
+
+
+def test_signed_cookie_crack_forge():
+    import hmac as _h, hashlib as _hl, base64 as _b, json as _j
+    # il secret dal "sorgente" entra nella wordlist dei forge
+    m._SRC_SECRETS.add("sup3rs3cr3t")
+    assert "sup3rs3cr3t" in m._sign_wordlist("x.local")
+
+    # Flask: firma deterministica + round-trip del forge manomesso
+    payload = m._b64url(_j.dumps({"user": "bob", "admin": False}).encode())
+    signed = payload + "." + "aFakeTs"
+    sig = m._flask_sig("sup3rs3cr3t", signed)
+    assert m._flask_sig("sup3rs3cr3t", signed) == sig          # stabile
+    tam = m._b64url(_j.dumps(m._tamper_json({"user": "bob", "admin": False}),
+                             separators=(",", ":")).encode())
+    nsigned = tam + "." + "aFakeTs"
+    assert m._flask_sig("sup3rs3cr3t", nsigned) == m._flask_sig("sup3rs3cr3t", nsigned)
+
+    # Rack: HMAC-SHA1 hex -> il crack dalla wordlist trova il secret, il forge ri-firma
+    data = _b.b64encode(_j.dumps({"user": "bob"}).encode()).decode()
+    gsig = _h.new("sup3rs3cr3t".encode(), data.encode(), _hl.sha1).hexdigest()
+    found = next((s for s in m._sign_wordlist("x.local")
+                  if _h.new(s.encode(), data.encode(), _hl.sha1).hexdigest() == gsig), None)
+    assert found == "sup3rs3cr3t"
+    nd = _b.b64encode(_j.dumps({"user": "admin"}).encode()).decode()
+    ns = _h.new(found.encode(), nd.encode(), _hl.sha1).hexdigest()
+    assert len(ns) == 40 and ns != gsig
+    m._SRC_SECRETS.discard("sup3rs3cr3t")
 
 
 if __name__ == "__main__":
