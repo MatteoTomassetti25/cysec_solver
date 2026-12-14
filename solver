@@ -3074,6 +3074,10 @@ def usage():
 
 if __name__ == "__main__":
     try:
+        sys.stdout.reconfigure(line_buffering=True)   # ponytail: streama l'output anche sotto pipe/timeout (niente buffer perso)
+    except Exception:
+        pass
+    try:
         if len(sys.argv) > 1:
             name = sys.argv[1]
             # se il 1o argomento e' un URL (o host), analisi automatica diretta
