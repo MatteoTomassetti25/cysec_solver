@@ -689,7 +689,8 @@ Il primo elenca gli esercizi, il secondo scrive `es01_*.sh` **e**
 `es01_*_descrizione.txt` (il prof chiede **script + descrizione**: la
 descrizione di solito non la leggono, ma se i comandi sono sbagliati
 sì). Dalla TUI: `2` (HARDENING) → `g` → numero; subito dopo puoi
-**vedere** (`v`), **editare** (`e`, apre nano/`$EDITOR`) e **salvare con
+**vedere** (`v`), **editare** (`e`, apre nano/`$EDITOR`), **eseguire**
+(`x`, lo lancia sul sistema e mostra `[OK]`/`[KO]`) e **salvare con
 altro nome** (`n`) lo script prima di consegnarlo. Flusso di consegna:
 
 ``` bash

@@ -2915,19 +2915,24 @@ def gen_esercizio(n, save=True):
 
 
 def _es_edit_menu(fn):
-    """Dopo aver generato lo script di un esercizio: vedi / edita / salva con altro nome."""
+    """Dopo aver generato lo script di un esercizio: vedi / edita / esegui / salva."""
     import os
     import shutil
+    import subprocess
     if not sys.stdin.isatty():
         return
     while True:
-        c = ask(f"\n [{fn}]  v=vedi  e=edita  n=salva con altro nome  0=continua > ").strip().lower()
+        c = ask(f"\n [{fn}]  v=vedi  e=edita  x=esegui  n=salva con altro nome  0=continua > ").strip().lower()
         if c in ("0", ""):
             break
         if c == "v":
             print("\n" + open(fn).read())
         elif c == "e":
             edit_script(fn)                       # apre $EDITOR/nano; salva ed esci per tornare
+        elif c == "x":
+            print(f"\n--- eseguo ./{fn} (sul sistema) ---")
+            rc = subprocess.call(["bash", fn])    # lo script stampa [OK]/[KO] da se'
+            print(f"--- fine (exit {rc}) ---")
         elif c == "n":
             new = ask(" nuovo nome file (.sh) > ").strip()
             if not new:
