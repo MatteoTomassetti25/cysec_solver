@@ -542,6 +542,25 @@ poi riusa il jar.
 - **Download a catena**: segui il token “successivo” di ogni blocco a
   piena velocità con un loop.
 
+### Scenari web non coperti → genera lo scheletro (`./solver scenari`)
+
+Se la tecnica non esce dall’analisi automatica, il solver ti crea uno
+**script-base guidato** (placeholder `<<<…>>>` da sostituire + commenti
+`# >>>` che spiegano i passi): lo adatti e lo lanci subito, senza
+dipendere da tool esterni. Da TUI: menu principale → **3** (SCENARI); da
+shell: `./solver scenari` (lista) poi `./solver scenari <n>`.
+
+| \# | Scenario | Quando |
+|----|----|----|
+| 1 | Richiesta web su misura | replay/tamper di una richiesta qualsiasi (metodo, header, cookie, body) |
+| 2 | XXE | l’endpoint accetta XML → leggi `/etc/passwd`, `/flag`, sorgenti |
+| 3 | SSRF out-of-band | un parametro fa scaricare al server un URL che gli dai tu |
+| 4 | GraphQL | introspection dello schema + dump dei campi |
+| 5 | SQLi blind | estrazione char-by-char (boolean/time) con oracolo da adattare |
+| 6 | Race condition | stessa azione in parallelo (doppio riscatto, voto multiplo) |
+| 7 | CSRF PoC | pagina HTML auto-submit |
+| 8 | Deserializzazione | placeholder richiesta + guida alla gadget chain |
+
 
 # Parte II — Hardening di sistema (Debian 13)
 
@@ -1018,3 +1037,26 @@ sudo iptables -A INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT
 - `chage -M` password, `chage -E`/`usermod -e` account.
 - Dopo ogni modifica: una verifica concreta (comando che deve riuscire +
   uno che deve fallire).
+
+### Scenari hardening non previsti dai 18 → `./solver scenari`
+
+Se l’esercizio non è tra i 18, genera uno **scheletro guidato** (stessa
+struttura: PARAMETRI → AZIONE → `[VERIFICA]` con `[OK]`/`[KO]`) e lo
+completi. Da TUI: menu → **3** (SCENARI); da shell
+`./solver scenari <n>`. Lo **scheletro generico** (#9) va bene per
+*qualunque* consegna nuova; gli altri sono pronti all’uso:
+
+| \# | Scenario |
+|----|----|
+| 9 | Hardening **generico** (scheletro PARAMETRI/AZIONE/VERIFICA da compilare) |
+| 10 | SSH: no root login, solo chiavi (password off) |
+| 11 | fail2ban (ban dopo troppi tentativi SSH) |
+| 12 | Kernel hardening via `sysctl` |
+| 13 | Job pianificato (`cron`) |
+| 14 | `/tmp` noexec,nosuid,nodev |
+| 15 | `umask` di default più restrittiva |
+| 16 | `auditd`: traccia accessi a un file |
+
+> E per **vedere lo stato** del sistema (e risolvere i “trova tutti i
+> X”) senza modificare nulla: `./solver audit` o il tasto **d** nel menu
+> HARDENING.

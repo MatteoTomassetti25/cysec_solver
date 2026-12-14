@@ -353,3 +353,21 @@ Se il login non passa, prima prova il **§3 (login bypass)** per entrare, poi ri
 - **Stego** (flag in un'immagine): `strings img`, `exiftool img`, `binwalk -e img`, `zsteg img.png`.
 - **Simon-says / protocollo**: fai *esattamente* ciò che dice la pagina (es. `curl --data 'gabibbo=angry' "$U/"`).
 - **Download a catena**: segui il token "successivo" di ogni blocco a piena velocità con un loop.
+
+## Scenari web non coperti → genera lo scheletro (`./solver scenari`)
+
+Se la tecnica non esce dall'analisi automatica, il solver ti crea uno **script-base guidato**
+(placeholder `<<<…>>>` da sostituire + commenti `# >>>` che spiegano i passi): lo adatti e lo lanci
+subito, senza dipendere da tool esterni. Da TUI: menu principale → **3** (SCENARI); da shell:
+`./solver scenari` (lista) poi `./solver scenari <n>`.
+
+| # | Scenario | Quando |
+|---|----------|--------|
+| 1 | Richiesta web su misura | replay/tamper di una richiesta qualsiasi (metodo, header, cookie, body) |
+| 2 | XXE | l'endpoint accetta XML → leggi `/etc/passwd`, `/flag`, sorgenti |
+| 3 | SSRF out-of-band | un parametro fa scaricare al server un URL che gli dai tu |
+| 4 | GraphQL | introspection dello schema + dump dei campi |
+| 5 | SQLi blind | estrazione char-by-char (boolean/time) con oracolo da adattare |
+| 6 | Race condition | stessa azione in parallelo (doppio riscatto, voto multiplo) |
+| 7 | CSRF PoC | pagina HTML auto-submit |
+| 8 | Deserializzazione | placeholder richiesta + guida alla gadget chain |

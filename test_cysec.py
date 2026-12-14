@@ -17,6 +17,26 @@ def test_audit_registered():
     assert callable(m.harden_audit)
 
 
+def test_scenari_generate(tmp_path=None):
+    # ogni scenario genera un file non vuoto; CLI 'scenari' e' registrato
+    import os
+    import tempfile
+    assert "scenari" in m.CLI
+    assert len(m.SCENARI) >= 10
+    d = tempfile.mkdtemp()
+    cwd = os.getcwd()
+    try:
+        os.chdir(d)
+        for i in range(len(m.SCENARI)):
+            fn = m.gen_scenario(i, save=True)
+            assert os.path.exists(fn) and os.path.getsize(fn) > 0
+            txt = open(fn).read()
+            # ogni scenario guida: o ha placeholder <<<>>> o righe '# >>>' o uno shebang
+            assert ("<<<" in txt) or ("# >>>" in txt) or txt.startswith("#!")
+    finally:
+        os.chdir(cwd)
+
+
 def test_elevate_bool_role_num():
     assert "true" in m.elevate("false")
     assert "admin" in m.elevate("user")

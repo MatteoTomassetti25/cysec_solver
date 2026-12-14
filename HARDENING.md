@@ -396,3 +396,24 @@ sudo iptables -A INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT
 - Firewall: pensa **default DROP + loopback + conntrack** e poi le eccezioni.
 - `chage -M` password, `chage -E`/`usermod -e` account.
 - Dopo ogni modifica: una verifica concreta (comando che deve riuscire + uno che deve fallire).
+
+## Scenari hardening non previsti dai 18 → `./solver scenari`
+
+Se l'esercizio non è tra i 18, genera uno **scheletro guidato** (stessa struttura: PARAMETRI →
+AZIONE → `[VERIFICA]` con `[OK]`/`[KO]`) e lo completi. Da TUI: menu → **3** (SCENARI); da shell
+`./solver scenari <n>`. Lo **scheletro generico** (#9) va bene per *qualunque* consegna nuova; gli
+altri sono pronti all'uso:
+
+| # | Scenario |
+|---|----------|
+| 9 | Hardening **generico** (scheletro PARAMETRI/AZIONE/VERIFICA da compilare) |
+| 10 | SSH: no root login, solo chiavi (password off) |
+| 11 | fail2ban (ban dopo troppi tentativi SSH) |
+| 12 | Kernel hardening via `sysctl` |
+| 13 | Job pianificato (`cron`) |
+| 14 | `/tmp` noexec,nosuid,nodev |
+| 15 | `umask` di default più restrittiva |
+| 16 | `auditd`: traccia accessi a un file |
+
+> E per **vedere lo stato** del sistema (e risolvere i "trova tutti i X") senza modificare nulla:
+> `./solver audit` o il tasto **d** nel menu HARDENING.
