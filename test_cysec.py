@@ -29,6 +29,9 @@ def test_logic_gate_signals():
     # money: nomi di campo tipo importo/quantita'
     assert m._MONEY_RE.search("amount") and m._MONEY_RE.search("prezzo")
     assert not m._MONEY_RE.search("username")
+    # non seguire i link di logout (altrimenti il crawler autenticato si disconnette)
+    assert m._SKIP_LINK.search("/logout") and m._SKIP_LINK.search("/user/sign-out")
+    assert not m._SKIP_LINK.search("/dashboard")
 
 
 def test_scenari_generate(tmp_path=None):
