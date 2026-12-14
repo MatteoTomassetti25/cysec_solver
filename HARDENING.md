@@ -6,9 +6,16 @@ Soluzione passo-passo di **tutti** gli esercizi di hardening del prof. Ambiente:
 
 Legenda verifica: `#` = da root, `$` = da utente non privilegiato.
 
-> **Scenario d'esame:** gli esercizi girano dentro **container/VM headless** (niente GUI); tu
-> lavori dal **desktop Debian 13**. Primo gesto consigliato: **aprire SSH** e lavorare da lì, e
-> **fare uno snapshot** prima di toccare il sistema. Tutta la §0 copre questo.
+> **Scenario d'esame (dal prof):** una **VM Debian** avviata con **VirtualBox** sul PC del lab.
+> Ti vengono dati più esercizi (**non serve farli tutti** per il massimo). La **consegna è UNO
+> script bash per esercizio**, che risolve tutto in automatico. L'utente fornito è in **sudoers
+> con NOPASSWD**, quindi dentro gli script usi `sudo` senza inserire password; gli script si
+> lanciano **dalla home** di quell'utente. La VM ha **SSH già attivo** per il copia-incolla.
+> Nessuna assistenza su SSH / desktop Linux / avvio VM. **Internet sì, IA no** (log attivi).
+>
+> Quindi: `./solver` **genera lo script di ogni esercizio** (opzione `g`, oppure `./solver es N`);
+> tu adatti i parametri in cima, lo **provi su uno snapshot/clone pulito** e lo consegni.
+> La §0 copre SSH, snapshot e consegna; le §1+ spiegano ogni esercizio.
 
 ---
 
@@ -53,10 +60,14 @@ ssh -i ~/.ssh/esame -L 8080:localhost:80 utente@IP_TARGET   # poi apri http://lo
 
 Lo snapshot si fa di solito **dall'hypervisor/host** (non da dentro la VM). Usa quello che hai:
 ```bash
-# VirtualBox
+# VirtualBox  (dal PC del lab; NomeVM da: VBoxManage list vms)
 VBoxManage snapshot "NomeVM" take "pre-esercizio"
-VBoxManage snapshot "NomeVM" restore "pre-esercizio"
+VBoxManage snapshot "NomeVM" restore "pre-esercizio"   # VM spenta: controlvm poweroff prima
 VBoxManage snapshot "NomeVM" list
+VBoxManage clonevm  "NomeVM" --name PROVA --register    # copia pulita per testare lo script
+VBoxManage startvm  "NomeVM" --type headless            # avvia senza finestra
+VBoxManage controlvm "NomeVM" acpipowerbutton           # spegnimento pulito
+VBoxManage modifyvm "NomeVM" --natpf1 'ssh,tcp,,2222,,22'  # SSH VM -> ssh -p 2222 utente@localhost
 
 # KVM/libvirt (virsh)
 virsh snapshot-create-as NomeVM pre-esercizio "stato pulito"
@@ -89,6 +100,38 @@ sudo tar czf /root/etc-pre.tgz /etc              # backup di tutto /etc
 ```
 > Regola: **snapshot/commit prima**, modifica, **verifica subito** (un comando che deve riuscire
 > + uno che deve fallire). Se ti chiudi fuori da sudo/SSH, lo snapshot è l'unica via rapida.
+
+### 0.4 Consegna: uno script per esercizio (generato dal solver)
+
+La consegna è **uno script bash per esercizio**. Il solver li genera già pronti: shebang,
+`set -euo pipefail`, un blocco **PARAMETRI** in cima da adattare, i comandi con `sudo`, e una
+**verifica finale** che stampa `[OK]`/`[KO]`.
+
+```bash
+./solver es
+```
+
+```bash
+./solver es 1
+```
+
+Il primo elenca gli esercizi, il secondo scrive `es01_*.sh` nella cartella. Dalla TUI: `2`
+(HARDENING) → `g` → numero (o `a` per tutti). Poi il flusso di consegna:
+
+```bash
+nano es01_sudo_un_comando.sh
+```
+
+```bash
+bash es01_sudo_un_comando.sh
+```
+
+Adatti i parametri in cima (utente, comando, IP…), lo provi **su uno snapshot/clone pulito**, e se
+stampa `[OK]` lo consegni. Rimetti lo snapshot prima dell'esercizio successivo, così ogni script
+parte da una macchina intatta.
+
+> Gli script sono verificati per **sintassi** (`bash -n`); l'esecuzione va provata sulla VM, perché
+> tocca sudoers/GRUB/iptables che qui non si possono simulare. Per questo esiste lo snapshot.
 
 ---
 

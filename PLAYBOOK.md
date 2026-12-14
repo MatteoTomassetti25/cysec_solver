@@ -7,11 +7,37 @@ nel testo *sopra* ogni blocco. Ogni blocco finisce con `grep -aoE 'flag\{[^}]*\}
 nulla, non è quella tipologia). Flag di `curl`: `-s` silenzia, `-k` ignora TLS, `-i` include gli
 header.
 
-**Imposta l'URL** (metti lo slug della challenge, senza `/` finale):
+**Imposta l'URL** una volta. Può essere **qualsiasi** indirizzo: un IP:porta, un host,
+`localhost` dopo un tunnel. All'esame NON sarà il dominio `challs.olicyber.it` (quello è la
+piattaforma di allenamento online): sarà tipo `http://10.0.0.5:8080`. Tutti i blocchi funzionano
+identici, basta che `U` sia giusto.
 
 ```bash
-U=http://SLUG.challs.olicyber.it
+U=http://IP:PORTA
 ```
+
+**Se non raggiungi il sito** (challenge in container/VM headless). Verifica prima:
+
+```bash
+curl -i "$U/" | head -1
+```
+
+Se dà `200`/`3xx`/`4xx` sei a posto. Se dà errore o niente, di solito il sito è legato a
+`localhost` **dentro** il container. Due vie (entrambe semplici):
+
+```bash
+ssh utente@IP_container
+```
+
+Sei dentro: imposti `U=http://localhost:PORTA` e incolli i blocchi lì. Non sai la porta? `ss -tlnp`
+(oppure `sudo ss -tlnp`) elenca le porte in ascolto. In alternativa, **tunnel** dal tuo desktop:
+
+```bash
+ssh -L 8080:localhost:80 utente@IP_container
+```
+
+e poi dal desktop usi `U=http://localhost:8080`. Il solver e i blocchi ignorano già il TLS, quindi
+un certificato self-signed (`https://`) non è un problema.
 
 ---
 
