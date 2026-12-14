@@ -280,6 +280,9 @@ def test_gen_esercizio_writes_runnable_script():
         assert "set -euo pipefail" in s
         assert "[VERIFICA]" in s             # ogni script finisce con una verifica
         assert os.access(fn, os.X_OK)        # eseguibile
+        dfn = fn[:-3] + "_descrizione.txt"   # genera anche la descrizione da consegnare
+        assert os.path.exists(dfn)
+        assert "Comandi principali:" in open(dfn).read()
     finally:
         os.chdir(cwd)
 

@@ -2873,8 +2873,27 @@ def _es_list():
         print(f"       -> {fn}")
 
 
+def _descr_text(fn, title, body):
+    """Descrizione da consegnare accanto allo script (il prof chiede script + descrizione)."""
+    cmds = [ln.rstrip() for ln in body.splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+            and "[VERIFICA]" not in ln and "[OK]" not in ln and "[KO]" not in ln]
+    out = [
+        f"Esercizio: {title}",
+        f"Script di soluzione: {fn}",
+        "",
+        "Approccio: lo script applica la configurazione richiesta e termina con una",
+        "verifica che stampa [OK] oppure [KO]. Va lanciato dalla home dell'utente",
+        "fornito (in sudoers con NOPASSWD); usa sudo dove servono privilegi di root.",
+        "",
+        "Comandi principali:",
+    ]
+    out += [f"  {c.strip()}" for c in cmds[:10]]
+    return "\n".join(out) + "\n"
+
+
 def gen_esercizio(n, save=True):
-    """Scrive (ed eventualmente stampa) lo script bash di consegna dell'esercizio n (0-based)."""
+    """Scrive (ed eventualmente stampa) lo script di consegna + la descrizione dell'esercizio n (0-based)."""
     import os
     fn, title, body = ESERCIZI[n]
     script = _ES_HDR + f"# Esercizio: {title}\n\n" + body
@@ -2882,7 +2901,10 @@ def gen_esercizio(n, save=True):
         with open(fn, "w") as f:
             f.write(script)
         os.chmod(fn, 0o755)
-        print(f"\n[salvato] ./{fn}  (eseguibile) -> e' questo il file da consegnare\n")
+        dfn = fn[:-3] + "_descrizione.txt"      # es01_*.sh -> es01_*_descrizione.txt
+        with open(dfn, "w") as f:
+            f.write(_descr_text(fn, title, body))
+        print(f"\n[salvato] ./{fn}  (eseguibile) + ./{dfn}  -> consegna entrambi\n")
     print(script)
     return fn
 
