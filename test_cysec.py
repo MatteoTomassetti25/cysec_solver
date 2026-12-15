@@ -469,6 +469,47 @@ def test_idor_enumeration_live():
         srv.shutdown()
 
 
+def test_cmdi_bypass_and_token_live():
+    # cmd injection con bypass ${IFS}/base64|sh (TIMP) + token=base64("admin") (PwChanger)
+    import http.server, socketserver, threading, base64 as _b, re as _re, urllib.parse as _up
+    FLAG = "flag{bypass_ok}"
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def _s(self, b): self.send_response(200); self.end_headers(); self.wfile.write(b.encode())
+        def do_GET(self):
+            q = _up.parse_qs(_up.urlparse(self.path).query)
+            if "token" in q:
+                try: dec = _b.b64decode(q["token"][0] + "===").decode()
+                except Exception: dec = ""
+                return self._s(FLAG if dec == "admin" else "no")
+            self._s("home")
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", 0))
+            cmd = _up.parse_qs(self.rfile.read(n).decode()).get("cmd", [""])[0]
+            if " " in cmd or "flag" in cmd:
+                return self._s("bloccato")             # filtra spazi e 'flag'
+            sh = cmd.replace("${IFS}", " ").replace("${NULL}", "")
+            m = _re.match(r'echo (\S+)\|base64 -d\|(?:sh|bash)', sh)
+            if m:
+                try: inner = _b.b64decode(m.group(1)).decode()
+                except Exception: inner = ""
+                if inner.startswith("cat /flag"): return self._s(FLAG)
+            self._s("ok")
+    srv = socketserver.TCPServer(("127.0.0.1", 0), H); port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    B = f"http://127.0.0.1:{port}/"
+    try:
+        got = set()
+        m.attack_inject({"params": {}, "forms": [{"action": B + "h", "method": "POST",
+                         "fields": [("cmd", "text", "")]}]}, got)
+        assert got == {FLAG}                           # bypass cmdi
+        got = set()
+        m.attack_inject({"params": {(B + "change", "token"): "dXNlcg=="}, "forms": []}, got)
+        assert got == {FLAG}                           # token = base64("admin")
+    finally:
+        srv.shutdown()
+
+
 if __name__ == "__main__":
     import sys
     n = 0
