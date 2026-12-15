@@ -3847,7 +3847,8 @@ HARDEN = {
         ("apt-get install -y libpam-pwquality", "regole di complessita' password"),
         ("minlen=12 dcredit=-1 ucredit=-1 ocredit=-1  # in /etc/security/pwquality.conf", "password robuste"),
         ("PASS_MAX_DAYS 90 / PASS_MIN_DAYS 1  # in /etc/login.defs", "scadenza password"),
-        ("auth required pam_tally2.so deny=5 unlock_time=900  # lockout", "blocco dopo 5 tentativi"),
+        ("deny=5 unlock_time=900  # in /etc/security/faillock.conf (pam_faillock; tally2 RIMOSSO in Debian 13)",
+         "blocco dopo 5 tentativi: poi  pam-auth-update --enable faillock"),
     ],
     "filesystem & mount (/etc/fstab)": [
         ("mount | grep -E '/tmp|/var/tmp|/dev/shm'", "opzioni di mount attuali"),
@@ -4116,6 +4117,84 @@ sudo mkdir -p /etc/iptables && sudo sh -c 'iptables-save > /etc/iptables/rules.v
 echo "[VERIFICA]"
 sudo iptables -S | grep -q -- '--dport 22 -j ACCEPT' && sudo iptables -S | grep -q 'multiport --dports 80,443' && echo "[OK]" || { echo "[KO]"; exit 1; }
 """),
+
+ ("es19_disabilita_servizio.sh",
+  "disabilita e blocca un servizio insicuro (es. telnet/ftp): stop + disable + mask",
+  r"""SVC=telnet.socket        # >>> servizio da spegnere (es. telnet.socket, vsftpd, rsh.socket)
+PKG=""                    # >>> opzionale: nome pacchetto da rimuovere (es. telnetd), vuoto = non rimuovere
+
+sudo systemctl stop "$SVC" 2>/dev/null || true
+sudo systemctl disable "$SVC" 2>/dev/null || true
+sudo systemctl mask "$SVC" 2>/dev/null || true      # mask: non riavviabile nemmeno da dipendenze
+[ -n "$PKG" ] && sudo apt-get purge -y "$PKG" >/dev/null 2>&1 || true
+
+echo "[VERIFICA]"
+if systemctl is-enabled "$SVC" 2>/dev/null | grep -qE 'masked|disabled' || ! systemctl list-unit-files 2>/dev/null | grep -q "^$SVC"; then
+  echo "[OK] $SVC non attivabile"; else echo "[KO]"; exit 1; fi
+"""),
+
+ ("es20_cron_allowlist.sh",
+  "cron: solo gli utenti elencati possono usare crontab (cron.allow)",
+  r"""ALLOW="root alice"        # >>> utenti ammessi a cron (separati da spazio)
+
+printf '%s\n' $ALLOW | sudo tee /etc/cron.allow >/dev/null   # se esiste cron.allow, cron.deny e' ignorato
+sudo chmod 644 /etc/cron.allow
+sudo rm -f /etc/cron.deny 2>/dev/null || true
+
+echo "[VERIFICA] (un utente NON in lista deve ricevere 'not allowed')"
+for u in $ALLOW; do grep -qx "$u" /etc/cron.allow || { echo "[KO] manca $u"; exit 1; }; done
+echo "[OK] cron ristretto a: $ALLOW"
+"""),
+
+ ("es21_rimuovi_capability.sh",
+  "togli una capability pericolosa da un binario (setcap -r); elenca tutte le caps",
+  r"""BIN="<<</usr/bin/python3.11>>>"   # >>> binario da cui rimuovere le capabilities
+
+echo "[prima] capabilities presenti nel sistema:"; sudo getcap -r / 2>/dev/null
+sudo setcap -r "$BIN" 2>/dev/null || true
+
+echo "[VERIFICA]"
+if getcap "$BIN" 2>/dev/null | grep -q cap_; then echo "[KO] $BIN ha ancora capabilities"; exit 1; else echo "[OK] nessuna capability su $BIN"; fi
+"""),
+
+ ("es22_fix_nouser_nogroup.sh",
+  "trova i file senza proprietario (nouser/nogroup) e li riassegna a root",
+  r"""OUT="$HOME/nouser_list.txt"
+sudo find / -xdev \( -nouser -o -nogroup \) -not -path '/proc/*' 2>/dev/null | sort | tee "$OUT"
+while IFS= read -r f; do [ -e "$f" ] && sudo chown root:root "$f"; done < "$OUT"
+
+echo "[VERIFICA] (nessun file senza proprietario deve restare)"
+rest=$(sudo find / -xdev \( -nouser -o -nogroup \) -not -path '/proc/*' 2>/dev/null | wc -l)
+[ "$rest" -eq 0 ] && echo "[OK] bonificati $(wc -l < "$OUT") file" || { echo "[KO] restano $rest"; exit 1; }
+"""),
+
+ ("es23_togli_utente_da_gruppo.sh",
+  "rimuove un utente da un gruppo privilegiato (es. docker/sudo = privesc)",
+  r"""USER_T=alice             # >>> utente
+GRP=docker               # >>> gruppo da cui toglierlo (docker, sudo, adm...)
+
+sudo gpasswd -d "$USER_T" "$GRP" 2>/dev/null || sudo deluser "$USER_T" "$GRP" 2>/dev/null || true
+
+echo "[VERIFICA]"
+if id -nG "$USER_T" 2>/dev/null | tr ' ' '\n' | grep -qx "$GRP"; then echo "[KO] ancora nel gruppo"; exit 1; else echo "[OK] $USER_T non e' piu' in $GRP"; fi
+"""),
+
+ ("es24_lockout_faillock.sh",
+  "blocca l'account dopo N accessi falliti (pam_faillock; pam_tally2 e' rimosso in Debian 13)",
+  r"""DENY=5                   # >>> tentativi falliti prima del blocco
+UNLOCK=900               # >>> secondi di blocco
+
+CONF=/etc/security/faillock.conf
+sudo apt-get install -y libpam-modules >/dev/null 2>&1 || true
+sudo sed -i -E '/^(deny|unlock_time)/d' "$CONF" 2>/dev/null || true
+printf 'deny = %s\nunlock_time = %s\n' "$DENY" "$UNLOCK" | sudo tee -a "$CONF" >/dev/null
+# abilita il modulo nei PAM di autenticazione (Debian: pam-auth-update gestisce i common-*)
+sudo pam-auth-update --enable faillock faillock_notify 2>/dev/null || {
+  grep -q pam_faillock /etc/pam.d/common-auth || echo "[nota] aggiungi pam_faillock a /etc/pam.d/common-auth a mano"; }
+
+echo "[VERIFICA]"
+grep -qE "^deny = $DENY" "$CONF" && echo "[OK] lockout dopo $DENY tentativi ($UNLOCK s)" || { echo "[KO]"; exit 1; }
+"""),
 ]
 
 
@@ -4124,6 +4203,53 @@ def _es_list():
     for i, (fn, title, _) in enumerate(ESERCIZI, 1):
         print(f"  {i:>2}. {title}")
         print(f"       -> {fn}")
+
+
+# matcher consegna->script: lessico d'esame normalizzato sulle parole che compaiono
+# nei nomi/titoli degli esercizi (generale, deterministico, nessuna IA).
+_HSTOP = set("di a da in con su per tra fra e che non del della dei delle al allo alla ai "
+             "agli alle come solo puo puoi essere fa fare uno una un il lo la i gli le ma se "
+             "suo sua loro qual quale cui dove ogni tutti tutte senza quando sia deve devono".split())
+_HSYN = {
+    "sudoers": "sudo", "root": "sudo", "superuser": "sudo", "privilegi": "sudo",
+    "setuid": "suid", "setgid": "sgid",
+    "backdoor": "shell", "bind": "shell", "reverse": "shell", "ncat": "shell", "netcat": "shell",
+    "complessita": "pam", "maiuscola": "pam", "minuscola": "pam", "simbolo": "pam",
+    "lunghezza": "pam", "minlen": "pam", "robusta": "pam", "pwquality": "pam", "password": "pam",
+    "bootloader": "grub", "boot": "grub",
+    "scade": "scade", "scadenza": "scade", "expire": "scade", "giorni": "scade",
+    "giorno": "scade", "invecchiamento": "scade", "chage": "scade",
+    "porta": "firewall", "porte": "firewall", "iptables": "firewall", "netfilter": "firewall",
+    "scrivibile": "writable", "scrivibili": "writable", "world": "writable",
+    "servizio": "servizio", "service": "servizio", "telnet": "servizio", "ftp": "servizio",
+    "demone": "servizio", "disabilita": "disabilita", "disabilitare": "disabilita", "spegni": "disabilita",
+    "capability": "capability", "capabilities": "capability", "getcap": "capability", "setcap": "capability",
+    "proprietario": "nouser", "nogroup": "nouser", "orfani": "nouser",
+    "gruppo": "gruppo", "group": "gruppo",
+    "tentativi": "lockout", "blocca": "lockout", "falliti": "lockout", "faillock": "lockout", "tally2": "lockout",
+    "crontab": "cron", "pianificato": "cron", "pianificati": "cron",
+    "docker": "docker", "lsof": "lsof",
+}
+def _htoks(s):
+    out = []
+    for w in re.findall(r"[a-zàèéìòù0-9]+", s.lower()):
+        if len(w) > 2 and w not in _HSTOP:
+            out.append(_HSYN.get(w, w))
+    return set(out)
+
+def harden_match(text, k=3):
+    """Dato il TESTO di una consegna d'esame, restituisce [(score, idx, title, fn)] degli
+    esercizi piu' pertinenti (keyword su titolo+nome). Generale: funziona su frasi mai viste."""
+    q = _htoks(text)
+    if not q:
+        return []
+    scored = []
+    for i, (fn, title, _b) in enumerate(ESERCIZI):
+        s = 3 * len(q & _htoks(title)) + 2 * len(q & _htoks(fn))
+        if s:
+            scored.append((s, i, title, fn))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return scored[:k]
 
 
 def _descr_text(fn, title, body):
@@ -4218,6 +4344,52 @@ def _harden_show(sel):
                 TRACE.append((f"hardening: {k} - {desc}", cmd))
 
 
+# GTFOBins offline (conoscenza generale, non overfit): binario SUID -> one-liner che
+# apre una shell root. Per l'audit e per gli esercizi 'trova/rimuovi SUID'.
+_GTFO = {
+    "bash": "bash -p",
+    "sh": "sh -p",
+    "find": "find . -exec /bin/sh -p \\; -quit",
+    "nmap": "nmap --interactive  ->  !sh   (solo nmap vecchio con --interactive)",
+    "vim": "vim -c ':!/bin/sh -p'",
+    "vi": "vi -c ':!/bin/sh -p'",
+    "nano": "nano  ->  ^R^X  reset; sh -p 1>&0 2>&0   (legge/scrive file da root)",
+    "less": "less /etc/profile  ->  !/bin/sh -p",
+    "more": "more /etc/profile  ->  !/bin/sh -p",
+    "man": "man man  ->  !/bin/sh -p",
+    "awk": "awk 'BEGIN{system(\"/bin/sh -p\")}'",
+    "gawk": "gawk 'BEGIN{system(\"/bin/sh -p\")}'",
+    "python": "python -c 'import os;os.setuid(0);os.execl(\"/bin/sh\",\"sh\",\"-p\")'",
+    "python3": "python3 -c 'import os;os.setuid(0);os.execl(\"/bin/sh\",\"sh\",\"-p\")'",
+    "perl": "perl -e 'use POSIX qw(setuid);setuid(0);exec \"/bin/sh -p\";'",
+    "ruby": "ruby -e 'Process::Sys.setuid(0);exec \"/bin/sh -p\"'",
+    "php": "php -r \"posix_setuid(0);system('/bin/sh -p');\"",
+    "node": "node -e 'process.setuid(0);require(\"child_process\").spawn(\"/bin/sh\",[\"-p\"],{stdio:[0,1,2]})'",
+    "lua": "lua -e 'os.execute(\"/bin/sh -p\")'",
+    "env": "env /bin/sh -p",
+    "tar": "tar -cf /dev/null /dev/null --checkpoint=1 --checkpoint-action=exec=/bin/sh",
+    "zip": "zip /tmp/x.zip /etc/hosts -T -TT 'sh -c /bin/sh'",
+    "sed": "sed -n '1e exec sh -p 1>&0' /etc/hosts",
+    "ed": "ed /etc/hosts  ->  !/bin/sh -p",
+    "cp": "cp: sovrascrivi /etc/passwd o una chiave (write-as-root)",
+    "dd": "dd: scrivi un file come root (es. /etc/passwd)",
+    "tee": "echo '...' | tee -a /etc/sudoers  (scrivi come root)",
+    "gdb": "gdb -nx -ex 'python import os;os.setuid(0)' -ex '!sh -p' -ex quit",
+    "make": "make -s --eval='x:;\\t-/bin/sh -p 1>&0'",
+    "systemctl": "systemctl (SUID): unit con ExecStart=/bin/sh -c '...'  -> root",
+}
+_GTFO_CAP = {           # capability -> perche' e' privesc
+    "cap_setuid": "setuid(0) poi shell: il binario puo' diventare root",
+    "cap_dac_override": "legge/scrive QUALUNQUE file ignorando i permessi (es. /etc/shadow)",
+    "cap_dac_read_search": "legge qualunque file (es. /etc/shadow, chiavi)",
+    "cap_sys_admin": "mount/namespace: privesc completa",
+    "cap_sys_ptrace": "inietta codice in processi root",
+    "cap_sys_module": "carica moduli kernel: root",
+    "cap_chown": "cambia proprietario di file sensibili",
+    "cap_fowner": "ignora i controlli di proprieta' sui file",
+}
+
+
 def harden_audit():
     """Audit read-only della postura di sicurezza (stile linpeas/LinEnum/Lynis,
     solo stdlib): SUID/SGID, world-writable, regole sudo, porte in ascolto,
@@ -4269,6 +4441,28 @@ def harden_audit():
         print("=== " + title + " ===")
         print(out if out else "(nulla / non disponibile)")
         print()
+
+    # cross-reference OFFLINE con GTFOBins: quali SUID/caps trovati bucano davvero a root
+    suid = sh("find / -xdev -type f -perm -4000 2>/dev/null")
+    hot = [(ln.strip(), _GTFO[os.path.basename(ln.strip())])
+           for ln in suid.splitlines() if os.path.basename(ln.strip()) in _GTFO]
+    print("=== SUID SFRUTTABILI a root (GTFOBins offline) ===")
+    if hot:
+        print("  privesc nota -> se non servono, togli il bit:  sudo chmod u-s <file>")
+        for path, ex in hot:
+            print(f"  [!] {path}\n      {ex}")
+    else:
+        print("  nessun SUID notoriamente sfruttabile tra quelli trovati.")
+    print()
+    caps = sh("command -v getcap >/dev/null && getcap -r / 2>/dev/null")
+    hotc = [(ln.strip(), c, why) for ln in caps.splitlines()
+            for c, why in _GTFO_CAP.items() if c in ln.lower()]
+    if hotc:
+        print("=== CAPABILITIES pericolose (offline) ===")
+        print("  privesc nota -> rimuovi la cap:  sudo setcap -r <file>")
+        for path, c, why in hotc:
+            print(f"  [!] {path}\n      {c}: {why}")
+        print()
     print("[fine audit]")
 
 
@@ -4307,13 +4501,27 @@ def t_harden(topic=None):
             harden_audit()
         elif c == "g":
             _es_list()
-            s = ask("\n numero esercizio (a=tutti, 0=annulla) > ")
+            s = ask("\n numero esercizio, oppure INCOLLA il testo della consegna "
+                    "(a=tutti, 0=annulla) > ")
             if s == "a":
                 for i in range(len(ESERCIZI)):
                     gen_esercizio(i)
             elif s.isdigit() and 1 <= int(s) <= len(ESERCIZI):
                 fn = gen_esercizio(int(s) - 1)
                 _es_edit_menu(fn)
+            elif s and s != "0":                  # testo libero -> matcher
+                hits = harden_match(s)
+                if not hits:
+                    print("  nessun esercizio pertinente: menu 3 (SCENARI) per lo scheletro generico.")
+                else:
+                    print("\n  esercizi piu' pertinenti alla consegna:")
+                    for sc, i, title, fn in hits:
+                        print(f"   [{i + 1:>2}] {title}   (match {sc})")
+                    pick = ask(f"\n numero da generare (Invio = il migliore [{hits[0][1] + 1}], 0=annulla) > ")
+                    idx = (int(pick) - 1) if pick.isdigit() and 1 <= int(pick) <= len(ESERCIZI) else (
+                        hits[0][1] if pick in ("", None) else None)
+                    if idx is not None:
+                        _es_edit_menu(gen_esercizio(idx))
         elif c == "a":
             _harden_show(keys)
         elif c == "t":
@@ -4916,9 +5124,22 @@ if __name__ == "__main__":
             if name == "es":   # genera lo script di consegna di un esercizio hardening
                 if len(sys.argv) > 2 and sys.argv[2].isdigit() and 1 <= int(sys.argv[2]) <= len(ESERCIZI):
                     gen_esercizio(int(sys.argv[2]) - 1)
+                elif len(sys.argv) > 2:            # testo libero: incolla la consegna -> script giusto
+                    q = " ".join(sys.argv[2:])
+                    hits = harden_match(q)
+                    if not hits:
+                        print("  nessun esercizio pertinente: usa  ./solver scenari  per lo scheletro generico.")
+                        _es_list()
+                    else:
+                        print(f"\n  consegna: {q!r}\n  esercizi piu' pertinenti:")
+                        for s, i, title, fn in hits:
+                            print(f"   [{i + 1:>2}] {title}   (match {s})  -> {fn}")
+                        print(f"\n  genero il migliore ([{hits[0][1] + 1}] {hits[0][3]}):\n")
+                        gen_esercizio(hits[0][1])
                 else:
                     _es_list()
-                    print("\n  uso: ./solver es <numero>   (scrive esNN_*.sh nella cartella)")
+                    print("\n  uso: ./solver es <numero>    (scrive esNN_*.sh)")
+                    print("       ./solver es <testo consegna>   (trova e genera lo script giusto)")
                 sys.exit(0)
             if name not in CLI and (re.match(r'^https?://', name) or "." in name or ":" in name):
                 # ./solver <url> [allegato]   (il path del sorgente subito dopo l'URL)
