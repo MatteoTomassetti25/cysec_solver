@@ -4290,6 +4290,9 @@ def t_auto(url=None, src=None):
             WIN[:] = [(f"pezzo di flag nella risposta di {u}", _curl(u, None, "GET", {}))
                       for u in (hits or [url])]
             print(f"\n  [FLAG] {asm}   (ricomposta dai pezzi nella pagina)")
+    if not got:                                  # autosolve generale a vuoto -> cascata OVERFIT
+        print(f"\n[*] autosolve generale a vuoto: provo i {len(OVERFIT)} casi OVERFIT uno a uno ...")
+        _overfit_run(url, got)
     if got:
         print("\n[+] fatto: flag trovata (qui sopra).")
         _solved_menu()
@@ -5876,6 +5879,80 @@ def _of_say_the_word(url, grab):
             grab(bb or "", f"overfit say-the-word {p}={w}")
 
 
+@overfit("client-AES (openssl)", "blob AES 'Salted__' (U2FsdGVkX1...) cifrato lato client con "
+         "CryptoJS e passphrase: decifra OGNI blob x OGNI stringa del JS con l'openssl locale "
+         "(2 round: segreto cifrato con un altro segreto), poi riusa i segreti come password")
+def _of_client_aes(url, grab):
+    import subprocess, shutil
+    if not shutil.which("openssl"):
+        print("     (openssl non in PATH: salto)")
+        return
+    base = url.split("?")[0]
+    host = urllib.parse.urlsplit(url).hostname
+    _, _, home, _ = http(url, note="overfit client-aes: pagina", timeout=8)
+    texts = [home or ""]
+    for js in re.findall(r'src="([^"]+\.js[^"]*)"', home or ""):
+        if js.startswith("http") and urllib.parse.urlsplit(js).hostname != host:
+            continue                                     # solo same-origin (no CDN crypto-js)
+        _, _, jb, _ = http(urllib.parse.urljoin(base, js), note=f"overfit client-aes: {js}", timeout=8)
+        texts.append(jb or "")
+    blob = "\n".join(texts)
+    blobs = list(dict.fromkeys(re.findall(r'U2FsdGVkX1[A-Za-z0-9+/=]{16,}', blob)))
+    if not blobs:
+        return
+    keys = list(dict.fromkeys(re.findall(r"""['"]([ -~]{5,48})['"]""", blob)))[:400]  # cap
+
+    def dec(b, k):
+        for algo in ("aes-256-cbc", "aes-128-cbc"):
+            try:
+                out = subprocess.run(["openssl", "enc", "-" + algo, "-d", "-a", "-md", "md5",
+                                      "-pass", "pass:" + k], input=(b + "\n").encode(),
+                                     capture_output=True, timeout=5).stdout
+                s = out.decode("utf-8", "ignore").strip()
+                if not s or any(not (31 < ord(c) < 127 or c in "\t\n\r") for c in s):
+                    continue
+                # anti-rumore: flag-like, OPPURE password plausibile (>=8 char, solo set credibile)
+                ok_pw = len(s) >= 8 and all(c.isalnum() or c in "_-!?.@#$+=" for c in s)
+                if "flag{" in s.lower() or ("{" in s and "}" in s) or ok_pw:
+                    return s
+            except Exception:
+                pass
+        return None
+
+    found, pool = set(), list(keys)
+    for _round in range(2):                              # round 2: la flag puo' essere cifrata con un segreto del round 1
+        new = []
+        for b in blobs:
+            for k in pool:
+                s = dec(b, k)
+                if s and s not in found:
+                    found.add(s); new.append(s)
+                    print(f"     [openssl] decifrato: {s!r}")
+                    grab(s, "overfit client-aes")
+        if not new:
+            break
+        pool = new
+    for s in found:                                      # i segreti recuperati come password su un login
+        _, _, bb, _ = http(base, data={"password": s, "username": "admin"}, note="overfit client-aes login", timeout=6)
+        grab(bb or "", "overfit client-aes login")
+
+
+def _overfit_run(url, got):
+    """Esegue gli handler OVERFIT UNO A UNO sul medesimo 'got', fermandosi alla prima flag.
+    Condiviso da t_overfit (comando diretto) e dalla cascata automatica di t_auto."""
+    grab = _grab(got)
+    for name, desc, fn in OVERFIT:
+        print(f"  -- overfit '{name}': {desc}")
+        try:
+            fn(url, grab)
+        except Exception as e:
+            print(f"     (saltato: {e})")
+        if got:
+            print(f"\n  [OVERFIT] FLAG dal caso '{name}'")
+            return True
+    return False
+
+
 def t_overfit(url=None):
     """QUARANTENA / ultima risorsa: prova gli exploit per-forma-di-challenge NOTA, uno a uno.
     Da usare quando './solver auto' non trova la flag su una CTF ostica. NIENTE di qui e'
@@ -5887,19 +5964,10 @@ def t_overfit(url=None):
     if not re.match(r'^https?://', url):
         url = "http://" + url
     got = set()
-    grab = _grab(got)
     print(f"\n  [OVERFIT] {len(OVERFIT)} casi specifici, provati UNO A UNO su {url}\n")
-    for name, desc, fn in OVERFIT:
-        print(f"  -- {name}: {desc}")
-        try:
-            fn(url, grab)
-        except Exception as e:
-            print(f"     (saltato: {e})")
-        if got:
-            print(f"\n  [OVERFIT] FLAG dal caso '{name}'")
-            return
-    print("\n  nessun caso specifico ha funzionato: e' una forma nuova. Aggiungi un handler")
-    print("  nella sezione OVERFIT del solver (@overfit) e riprova.")
+    if not _overfit_run(url, got):
+        print("\n  nessun caso specifico ha funzionato: e' una forma nuova. Aggiungi un handler")
+        print("  nella sezione OVERFIT del solver (@overfit) e riprova.")
 
 
 TOOLS = [
