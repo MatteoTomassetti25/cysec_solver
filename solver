@@ -1970,7 +1970,7 @@ def _recover_mac_key(msg, tag, server_now, uptime):
     return None
 
 
-def attack_signed_cookie(start, got):
+def attack_mac_cookie(start, got):
     """Cookie firmato: una coppia (messaggio, tag HMAC-hex) nei cookie, es. user=not_admin +
     signature=<64 hex>. Se la chiave e' debole/nota OPPURE generata da un RNG seedato sul
     tempo d'avvio (header di uptime -> classe 'truly random'), la si recupera dal (msg,tag)
@@ -2896,7 +2896,7 @@ def _auto_solve(start, inv, pages, got):
                      ("SQLi in campo di cookie base64/JSON riflesso (UNION)",
                       lambda: attack_cookie_sqli(start, got)),
                      ("cookie firmato: chiave debole o RNG seedato sul tempo -> ri-firma admin",
-                      lambda: attack_signed_cookie(start, got)),
+                      lambda: attack_mac_cookie(start, got)),
                      ("confusione di tipo: password[] / campo[$ne] (NoSQL)",
                       lambda: attack_type_juggle(start, inv, got)),
                      ("SQL injection (login user+pass incluso)",
