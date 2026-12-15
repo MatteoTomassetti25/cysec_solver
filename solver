@@ -3326,6 +3326,36 @@ def _try_methods(base, got):
             return
 
 
+def _client_crypto_section():
+    """Riconosce la classe 'flag calcolata NEL BROWSER' (AES/CryptoJS client-side, o gate
+    JS tipo ===\"admin\") dal sorgente letto, e restituisce una SCALETTA di passi precisi
+    (niente auto-decifratura: la fa l'utente con openssl). I reperti mostrati (blob,
+    passphrase) sono SCOPERTI da QUESTO sito, non hardcodati. -> (intestazione, [righe]) | None."""
+    src = "\n".join(SRC_FOUND.values())
+    if not src:
+        return None
+    blob = max(re.findall(r'U2FsdGVkX1[A-Za-z0-9+/=]{12,}', src), key=len, default="")  # OpenSSL/CryptoJS salted
+    cjs = bool(re.search(r'(?i)cryptojs|\.decrypt\s*\(|aes[-_.]?(?:cbc|256|128)', src))
+    if not (blob or cjs):                            # serve un segnale crypto reale (no falsi positivi)
+        return None
+    gate = re.search(r'''===?\s*['"]([^'"\n]{2,40})['"]''', src)                        # confronto client-side
+    cand = [s for s in _harvest_secrets() if not s.startswith("U2FsdGVkX1")][:4]
+    pph = cand[0] if cand else "<passphrase-dal-sorgente>"
+    b = blob or "<blob-base64-U2FsdGVkX1...-dal-sorgente>"
+    rows = ["    # La flag si calcola NEL BROWSER: non c'e' endpoint server da colpire. Passi:",
+            f"    # reperti dal sorgente -> passphrase: {' '.join(cand) or '(cercala nel JS)'}",
+            "    # 1) decifra IN LOCALE (solo openssl, nessuna IA):",
+            f"    echo '{b}' | base64 -d | openssl enc -aes-256-cbc -d -md md5 -pass pass:'{pph}'",
+            "    #    (CryptoJS usa KDF MD5; se fallisce prova -aes-128-cbc o le altre passphrase sopra)"]
+    if gate:
+        rows += ["    # 2) se c'e' un check client-side (es. uguaglianza a un valore), la flag compare",
+                 "    #    eseguendo la funzione dalla CONSOLE del browser coi valori decifrati -> alert/DOM"]
+    rows += ["    # 3) se invece il dato viene INVIATO a un URL (callback/redirect/fetch), cattura con WEBHOOK:",
+             "    #    crea un endpoint usa-e-getta (es. https://webhook.site), copia l'URL,",
+             "    #    mettilo dove il codice aspetta il callback, poi leggi la richiesta in arrivo (token/flag)."]
+    return ("classe CRYPTO CLIENT-SIDE rilevata (flag nel browser) -> scaletta:", rows)
+
+
 def _precooked(start, inv, pages):
     """Comandi CONCRETI, gia' compilati per QUESTO sito (action e nomi campo veri,
     parametri e endpoint id reali, payload gia' scritti coi bypass). Nessun FUZZ da
@@ -3337,6 +3367,10 @@ def _precooked(start, inv, pages):
     rce = any("RCE" in L for L in labels)
     sqll = any(L.startswith("SQL") for L in labels)
     sects = []
+
+    cc = _client_crypto_section()                    # classe crypto CLIENT-SIDE: scaletta manuale
+    if cc:
+        sects.append(cc)
 
     for f in inv["forms"][:2]:
         act = f["action"]
