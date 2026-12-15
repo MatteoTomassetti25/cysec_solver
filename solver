@@ -5404,7 +5404,43 @@ def t_source(path=None):
     _print_source(_scan_source(files), files)
 
 
+def t_pow(prefix=None, algo="md5", nbytes="20"):
+    """Proof-of-work (gate dei servizi 'nc' OliCyber): trova una stringa il cui hash in
+    hex INIZIA col prefisso dato, e la stampa in hex (come il pow.py). Deterministico, no-IA.
+    Uso: ./solver pow <prefisso-hex> [md5|sha1|sha256] [nbyte]. Esempi di consegna gestiti:
+    'give me X: md5(X) starts with 0a1b' -> ./solver pow 0a1b"""
+    if not prefix:
+        print("  uso: ./solver pow <prefisso-hex> [md5|sha1|sha256] [nbyte]")
+        print("  es:  ./solver pow 00abc        (trova s: md5(s) inizia con 00abc)")
+        return
+    algo = algo.lower()
+    if algo not in ("md5", "sha1", "sha256", "sha512"):
+        print(f"  algoritmo non supportato: {algo} (usa md5|sha1|sha256|sha512)")
+        return
+    prefix = prefix.lower().strip()
+    if not re.fullmatch(r'[0-9a-f]+', prefix):
+        print("  il prefisso deve essere esadecimale (0-9a-f)")
+        return
+    try:
+        nb = max(1, int(nbytes))
+    except ValueError:
+        nb = 20
+    h = getattr(hashlib, algo)
+    print(f"[*] cerco {algo}(s) con hex che inizia per '{prefix}' ({len(prefix)*4} bit) ...")
+    tries = 0
+    while True:
+        s = os.urandom(nb)
+        tries += 1
+        d = h(s).hexdigest()
+        if d.startswith(prefix):
+            print(f"  String (hex): {s.hex()}")
+            print(f"  {algo}:       {d}")
+            print(f"  (trovata in {tries} tentativi; invia la String al servizio)")
+            return s.hex()
+
+
 TOOLS = [
+    ("pow", "Proof-of-work: stringa con hash(hex) che inizia per PREFISSO (md5/sha1/sha256)", t_pow),
     ("auto", "Analisi automatica completa (URL -> tutto)", t_auto),
     ("source", "Analizza il SORGENTE allegato (statico, no-IA): flag/secret/rotte/sink", t_source),
     ("sqli", "SQL Injection", t_sqli),
@@ -5452,6 +5488,7 @@ HINTS = {
     "brute": "login o PIN: prova una lista / tutti i PIN",
     "race": "la stessa azione ripetuta in parallelo (race condition)",
     "oob": "challenge 'bot visita il tuo link': risolve la POW, sceglie da solo dove far arrivare il bot (listener locale se stessa rete, altrimenti webhook.site), invia l'URL e aspetta la flag",
+    "pow": "gate proof-of-work (servizi 'nc'): trova la stringa con hash(hex) che inizia col prefisso richiesto. Es: ./solver pow 00abc [md5|sha1|sha256]",
     "decode": "stringa codificata (base64 annidato, hex, rot13, url)",
     "harden": "esercizi di hardening: comandi Debian + GENERA lo script bash di consegna (g)",
     "audit": "fotografa la sicurezza del sistema (SUID, sudo, porte, docker...) senza toccare nulla",
@@ -5464,7 +5501,7 @@ GROUPS = [
     ("Injection", ["sqli", "cmdi", "lfi"]),
     ("SSRF / XSS / CSRF", ["ssrf", "xss", "csrf"]),
     ("Sessioni e token", ["cookie", "jwt"]),
-    ("Logica, richieste, brute", ["req", "redir", "brute", "race", "oob", "decode"]),
+    ("Logica, richieste, brute", ["req", "redir", "brute", "race", "oob", "pow", "decode"]),
     ("Hardening di sistema", ["harden", "audit"]),
     ("Scenari non coperti (script-base guidati)", ["scenari"]),
 ]
@@ -5583,7 +5620,7 @@ if __name__ == "__main__":
                 usage()
                 sys.exit(2)
             fn(*sys.argv[2:])
-            if fn not in (t_auto, t_harden, harden_audit, t_scenari):   # questi gestiscono il TRACE da se'
+            if fn not in (t_auto, t_harden, harden_audit, t_scenari, t_pow):   # questi gestiscono il TRACE da se'
                 dump_trace()
         else:
             home()
