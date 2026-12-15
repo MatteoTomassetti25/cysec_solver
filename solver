@@ -5417,6 +5417,84 @@ _SRC_PATTERNS = [
 ]
 _SQL_CONCAT = re.compile(r'''(\+|%[sd(]|\.format\(|f['"]|\$\{|\$\w+|\.\s*$)''')
 
+def _eval_const(expr):
+    """Valuta un'espressione aritmetica di SOLE costanti con la stessa semantica del JS
+    (^ = XOR, / = divisione float; stessa precedenza di operatori in Python e JS). Solo
+    ast, mai eval/exec. Ritorna un numero o None. Deterministico e lecito."""
+    import ast, operator
+    ops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+           ast.Div: operator.truediv, ast.Mod: operator.mod, ast.FloorDiv: operator.floordiv,
+           ast.BitXor: operator.xor, ast.BitOr: operator.or_, ast.BitAnd: operator.and_,
+           ast.LShift: operator.lshift, ast.RShift: operator.rshift, ast.Pow: operator.pow}
+    try:
+        node = ast.parse(expr.strip(), mode="eval").body
+    except Exception:
+        return None
+
+    def ev(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return n.value
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.UAdd, ast.USub)):
+            v = ev(n.operand)
+            return None if v is None else (v if isinstance(n.op, ast.UAdd) else -v)
+        if isinstance(n, ast.BinOp) and type(n.op) in ops:
+            a, b = ev(n.left), ev(n.right)
+            if a is None or b is None:
+                return None
+            try:
+                return ops[type(n.op)](a, b)
+            except Exception:                         # es. XOR su float -> non un char valido
+                return None
+        return None
+    return ev(node)
+
+
+def _trim_expr(expr):
+    """Taglia l'espressione alla PRIMA parentesi non bilanciata (la chiusura dell'if),
+    mantenendo le parentesi interne bilanciate; si ferma anche a ; { o a capo."""
+    depth, out = 0, []
+    for ch in expr:
+        if ch in ";{\n":
+            break
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth == 0:
+                break
+            depth -= 1
+        out.append(ch)
+    return "".join(out).strip()
+
+
+def _reconstruct_charcode_secrets(text):
+    """Segreto validato LATO CLIENT: confronti 't.charCodeAt(i) === <aritmetica costante>'
+    rivelano il codice ASCII di ogni carattere. Ricostruisce la/le stringhe (token/UUID),
+    raggruppando per variabile confrontata. Generale: niente valori hardcodati, tutto dal
+    JS di QUESTO sito; un segreto validato nel browser non e' un segreto."""
+    byvar = {}
+    for clause in re.split(r'&&|\|\|', text or ""):
+        m = re.search(r'(\w+)\s*\.\s*charCodeAt\s*\(\s*(\d+)\s*\)\s*(?:===|!==|==|!=)\s*(.+)',
+                      clause, re.S)
+        if not m:
+            continue
+        idx = int(m.group(2))
+        if idx > 512:
+            continue
+        v = _eval_const(_trim_expr(m.group(3)))
+        if v is None:
+            continue
+        iv = int(round(v))
+        if abs(v - iv) > 1e-6 or not (32 <= iv < 0x110000):   # solo caratteri stampabili
+            continue
+        byvar.setdefault(m.group(1), {})[idx] = chr(iv)
+    out = []
+    for chars in byvar.values():
+        if len(chars) < 3:                            # evita falsi positivi su 1-2 char
+            continue
+        out.append("".join(chars.get(i, "?") for i in range(max(chars) + 1)))
+    return out
+
+
 def _scan_source(files):
     """-> {etichetta: [(prio, file, lineno, riga)]}. Una sola passata per riga."""
     res = {}
@@ -5434,6 +5512,10 @@ def _scan_source(files):
         m = re.search(r'''[:=]\s*[\'"]([^\'"\n]{3,})[\'"]''', line)
         if m:
             _SRC_SECRETS.add(m.group(1))
+    for sec in _reconstruct_charcode_secrets("\n".join(files.values())):  # segreto validato client-side
+        _SRC_SECRETS.add(sec)                                 # -> riuso attivo (login/token/bearer)
+        res.setdefault("SECRET / client-side (charCodeAt)", []).append(
+            (1, "(client-js)", 0, "segreto ricostruito dai confronti charCodeAt: " + sec))
     return res
 
 def _print_source(res, files):
@@ -5450,6 +5532,7 @@ def _print_source(res, files):
     tips = [
         ("FLAG in chiaro", "la flag e' NEL sorgente (sopra): copiala."),
         ("SECRET / chiave", "secret trovato -> forgia il token: ./solver jwt  oppure  ./solver cookie"),
+        ("SECRET / client-side (charCodeAt)", "il segreto e' validato NEL BROWSER -> ricostruito sopra: inviane il valore al parametro token/password (gia' provato nel riuso attivo)."),
         ("schema Proof-of-Work", "schema PoW esplicito -> ./solver oob lo risolve (stesso endswith/startswith)."),
         ("SQL (possibile SQLi)", "query con input -> ./solver sqli '<url>?<param>=1'"),
         ("RCE / deserializzazione", "sink RCE/deser -> command injection / gadget chain sul campo che ci arriva."),
