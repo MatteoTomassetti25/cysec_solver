@@ -2388,6 +2388,9 @@ def attack_idor(start, pages, got):
     for pref, _n in re.findall(
             r'((?:https?://[\w.:-]+)?(?:/[A-Za-z_][\w-]*)+/)(\d{1,7})(?![\w])', blob):
         templates.add(urllib.parse.urljoin(start, pref) + "{}")
+    # path API concatenato a una variabile nel JS: fetch('/api/note/' + id) -> enumerabile
+    for pref in re.findall(r'''["'`](/(?:[A-Za-z_][\w-]*/)+)["'`]\s*\+''', blob):
+        templates.add(urllib.parse.urljoin(start, pref) + "{}")
     if not templates:
         return got
     budget = [320]
