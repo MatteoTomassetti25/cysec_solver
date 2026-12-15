@@ -510,6 +510,41 @@ def test_cmdi_bypass_and_token_live():
         srv.shutdown()
 
 
+def test_jwt_hs256_crack_live():
+    # Admin's secret: JWT HS256 con secret debole -> crack offline + rifirma admin
+    import http.server, socketserver, threading, hmac as _h, json as _j, base64 as _b, urllib.parse as _up
+    SECRET = "secret"            # deve stare nella wordlist comune di _sign_wordlist
+    FLAG = "flag{jwt_ok}"
+    def b64u(x): return _b.urlsafe_b64encode(x).decode().rstrip("=")
+    def mk(payload):
+        h = b64u(b'{"alg":"HS256","typ":"JWT"}'); p = b64u(_j.dumps(payload).encode())
+        return h + "." + p + "." + b64u(_h.new(SECRET.encode(), (h + "." + p).encode(), "sha256").digest())
+    user_tok = mk({"user": "guest", "admin": False})
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            ck = self.headers.get("Cookie", ""); tok = ck.split("session=")[-1].split(";")[0] if "session=" in ck else ""
+            ok = False
+            try:
+                h, p, s = tok.split("."); ok = (_j.loads(_b.urlsafe_b64decode(p + "==")).get("admin") is True
+                    and b64u(_h.new(SECRET.encode(), (h + "." + p).encode(), "sha256").digest()) == s)
+            except Exception: ok = False
+            self.send_response(200); self.end_headers()
+            self.wfile.write((FLAG if ok else "no").encode())
+    srv = socketserver.TCPServer(("127.0.0.1", 0), H); port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        m._cj.clear()
+        m._cj.set_cookie(__import__("http.cookiejar", fromlist=["Cookie"]).Cookie(
+            0, "session", user_tok, None, False, "127.0.0.1", False, False, "/", True,
+            False, None, True, None, None, {}))
+        got = set()
+        m.attack_jwt(f"http://127.0.0.1:{port}/", got)
+        assert got == {FLAG}
+    finally:
+        srv.shutdown()
+
+
 if __name__ == "__main__":
     import sys
     n = 0
