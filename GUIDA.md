@@ -609,6 +609,62 @@ shell: `./solver scenari` (lista) poi `./solver scenari <n>`.
 | 8 | Deserializzazione | placeholder richiesta + guida alla gadget chain |
 
 
+# Parte I.C — Soluzioni per le challenge consigliate (copia-incolla)
+
+Metti l'URL una volta sola, poi incolla la riga della challenge:
+
+``` bash
+U="http://NOME.challs.olicyber.it/"     # oppure l'URL che ti danno
+```
+
+**Regola:** per quasi tutte basta `./solver "$U"` (l'auto prova tutte le
+tecniche e si ferma alla flag). Qui sotto, per ogni challenge consigliata, la
+**pista sicura** e il paste manuale dove l'auto potrebbe non bastare. La flag è
+sempre la stringa `flag{...}` / `oli{...}` che compare nell'output.
+
+## Web — risolte dall'auto (`./solver "$U"`)
+
+| Challenge | Tecnica (§ ricettario) | Cosa fa l'auto / paste manuale di riserva |
+|---|---|---|
+| **Headache** | metodo/header HTTP (§1) | prova `HEAD/PUT/...`; manuale: `curl -sI "$U"` e `curl -s -X HEAD -i "$U"` → flag in un header |
+| **Sito Vuoto** | info nel sorgente (§1) | legge commenti/frammenti; manuale: `curl -s "$U" \| grep -aoiE 'flag\{[^}]*\}'` |
+| **Rick Roller** | redirect non seguito (§1) | legge il corpo SENZA seguire il 3xx; manuale: `curl -s "$U" \| grep -ao 'flag{[^}]*}'` |
+| **Basic SQLi** | login bypass (§3) | inietta `' OR 1=1-- -`; manuale: form login con `username=admin'-- -` |
+| **Flags shop / MEME SHOP** | tampering prezzo/ruolo (§5) | manomette prezzo/quantità/ruolo nel POST o nel cookie |
+| **Cookie Monster Army** | cookie firmato / swap identità (§2,§12) | cracca il secret e rifirma, o scambia il tuo user→`admin` nel cookie base64 |
+| **Admin's secret** | JWT a secret debole (§12) | cracca HS256 **offline** sul token e rifirma coi claim admin |
+| **TIMP** | command injection con bypass (§7) | campo `cmd`: `ech${IFS}...` e `echo <b64>\|base64 -d\|sh` (bypassa filtri spazi) |
+| **Light or Dark?** | LFI con bypass (§6) | prova `%00.css` e `.../` sul parametro file |
+| **Shells' Revenge** | upload → web shell (§9) | carica shell PHP (magic bytes) ed esegue `cat /flag*` |
+| **Shells' Revenge 2** | upload → **include** (§9) | la dir upload non esegue PHP → include la shell via `?page=uploads/.../s.php&c=cat /flag*` |
+| **A TOO small reminder** | session-id basso (§2,§10) | prova id sessione `0,1,2..40` (nota altrui/admin) |
+| **Password Changer 3000** | token=base64(identità) (§10) | prova `?token=` con base64 di `admin/1/0` → cambi la pw altrui |
+| **I got magic** | magic bytes / magic hash (§3,§9) | upload immagine-finta o hash `0e...`==`0e...` |
+| **C style login** | type juggle `password[]` (§3) | manda `password[]=` come array (strcmp→0) |
+| **EasyNotes** | IDOR / enumerazione id (§10) | scorre `/api/note/<id>` e simili finché trova la nota con la flag |
+| **Pincode** | brute del PIN | prova tutti i PIN 0000–9999 |
+| **NFT gallery** | parametro-array (§5,§6) | `?id[]=../flag.txt` (rompe il controllo e legge il file) |
+
+Verifica (web): la soluzione è corretta quando compare `flag{...}`. Se l'auto la
+trova ma non sei sicuro di quale pista l'ha prodotta, rilancia con `./solver "$U"`
+e guarda la riga `[FLAG] ... (via ...)`.
+
+## Web — che richiedono un passo manuale
+
+| Challenge | Perché | Come |
+|---|---|---|
+| **Time is Key / If you have no time...** | timing / race | §13 (timing char-by-char) o azione in parallelo; adatta l'oracolo |
+| **Click Me / virtualBank** | logica + bot OOB | §"Classi NON auto-risolvibili": pagina CSRF servita in http sul tuo IP + login/PoW |
+| **Sn4ck sh3nan1gans** | SQLi blind via cookie | §4/§scenari: UNION o estrazione char-by-char con oracolo da adattare |
+| **Gabibbo Says** | sequenza "simon says" | leggi la sequenza richiesta nel corpo e rimandala (script con `requests`/`curl` in loop) |
+| **FlagDownloader 1 / Flag Pass** | catena multi-step | segui il token/`next` di risposta in risposta (loop `while`), vedi §scenari |
+
+Non coperte (fuori scope web del tool, da fare a mano): **Sound of Silence**
+(stego audio), **ZioFrank**, **Curious George**, **FrittoMisto 1** — serve il
+sorgente/consegna per la tecnica esatta.
+
+---
+
 # Parte II — Hardening di sistema (Debian 13)
 
 ## CySec P1 — Hardening (prova pratica, Debian 13)
