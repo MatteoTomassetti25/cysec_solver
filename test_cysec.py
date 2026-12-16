@@ -463,7 +463,10 @@ def test_idor_enumeration_live():
     th = threading.Thread(target=srv.serve_forever, daemon=True); th.start()
     try:
         got = set()
-        m.attack_idor(f"http://127.0.0.1:{port}/", [{"body": ""}], got)
+        # attack_idor (anti-overfit) enumera solo pattern /risorsa/<id> REALMENTE presenti
+        # in pagina/JS: qui il JS referenzia /api/note/ -> template scoperto -> enumera.
+        pages = [{"body": "<script>fetch('/api/note/' + noteId)</script>"}]
+        m.attack_idor(f"http://127.0.0.1:{port}/", pages, got)
         assert got == {"flag{idor_ok}"}
     finally:
         srv.shutdown()

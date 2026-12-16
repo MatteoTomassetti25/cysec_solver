@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""analisi - analizza una challenge web OliCyber e dice QUALE sezione della guida
+svolgere A MANO. NON sfrutta niente: solo ricognizione passiva + classificazione.
+Deterministico, solo stdlib (nessuna IA), come richiesto dal regolamento d'esame.
+
+Uso:
+    ./analisi <url>            (oppure: python3 analisi <url>)
+    ./analisi --selftest
+
+Mappa i segnali alle sezioni di guida-esame/GUIDA_2_web.md (§N) e
+GUIDA_2_appendici.md (AN). Stampa le tipologie piu' probabili, dalla piu' forte.
+"""
+import sys, re, json, base64, ssl, urllib.request, urllib.error
+from urllib.parse import urljoin, urlsplit, parse_qsl
+
+TIMEOUT = 8
+UA = "triage/1.0"
+
+# chiave -> (etichetta sezione, dove nella guida)
+SECT = {
+    "1":   ("§1 Informazione nascosta",                 "GUIDA_2_web.md"),
+    "2":   ("§2 Cookie/sessione",                       "GUIDA_2_web.md"),
+    "3":   ("§3 Auth bypass (SQLi / type-juggle)",      "GUIDA_2_web.md"),
+    "3u":  ("§3 SQLi UNION + blacklist (annidamento)",  "GUIDA_2_web.md / A7"),
+    "3m":  ("§3 Magic hash (== loose)",                 "GUIDA_2_web.md / A6"),
+    "4":   ("§4 Price tampering / logica",              "GUIDA_2_web.md"),
+    "5":   ("§5 LFI / file disclosure",                 "GUIDA_2_web.md / A14"),
+    "6":   ("§6 Command injection",                     "GUIDA_2_web.md / A8"),
+    "6b":  ("§6b Upload -> web shell",                  "GUIDA_2_web.md"),
+    "7":   ("§7 SSTI",                                  "GUIDA_2_web.md"),
+    "8":   ("§8 JWT",                                   "GUIDA_2_web.md"),
+    "9":   ("§9 Crypto lato client (JS)",               "GUIDA_2_web.md / A5"),
+    "10":  ("§10 IDOR / privesc / registrazione",       "GUIDA_2_web.md / A12"),
+    "10b": ("§10b .git esposto",                        "GUIDA_2_web.md / A10"),
+    "11":  ("§11 Metodo HTTP / Simon says",             "GUIDA_2_web.md"),
+    "11b": ("§11b Download lento / a catena",           "GUIDA_2_web.md / A9"),
+    "11c": ("§11c Cookie di sessione firmato",          "GUIDA_2_web.md / A3"),
+    "12":  ("§12 Timing / random prevedibile",          "GUIDA_2_web.md / A2, A15"),
+    "src": ("A1 Leggi il SORGENTE (fallo PRIMA)",       "GUIDA_2_appendici.md"),
+    "0":   ("§0 Metodo generale (parti da qui)",        "GUIDA_2_web.md"),
+}
+
+FLAG_RE = re.compile(r"flag\{[^}]*\}", re.I)
+
+
+# ---------------------------------------------------------------- ricognizione
+def _get(url):
+    """GET passivo. Ritorna (status, headers_lower, setcookies[list], body) o None."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    try:
+        r = urllib.request.urlopen(req, timeout=TIMEOUT, context=ctx)
+        hdrs, sc, body = r.headers, r.headers.get_all("Set-Cookie") or [], r.read(200000)
+        status = r.status
+    except urllib.error.HTTPError as e:
+        hdrs, sc, body, status = e.headers, e.headers.get_all("Set-Cookie") or [], e.read(200000), e.code
+    except Exception:
+        return None
+    H = {k.lower(): v for k, v in hdrs.items()}
+    return status, H, sc, body.decode("utf-8", "replace")
+
+
+def recon(url):
+    """Raccoglie i segnali passivi in un ctx. Nessun payload d'attacco."""
+    main = _get(url)
+    if not main:
+        return None
+    status, H, sc, body = main
+    ctx = {"url": url, "status": status, "headers": H, "setcookies": sc, "body": body,
+           "robots": "", "git_ref": False, "source": "", "js": "", "links": [], "forms": []}
+
+    # robots.txt e .git/HEAD (path noti, lettura, non exploit)
+    r = _get(urljoin(url, "/robots.txt"))
+    if r and r[0] == 200 and "disallow" in r[3].lower():
+        ctx["robots"] = r[3]
+    g = _get(urljoin(url, "/.git/HEAD"))
+    if g and g[0] == 200 and g[3].strip().startswith("ref:"):
+        ctx["git_ref"] = True
+
+    # sorgente esposto? (parametri comuni, nessun payload)
+    for q in ("?source", "?s", "?show_source=1"):
+        r = _get(url.rstrip("/") + "/" + q if "?" not in url else url)
+        if r and ("<?php" in r[3] or "highlight_file" in r[3] or "show_source" in r[3]):
+            ctx["source"] = r[3]
+            break
+
+    # link, form, js
+    ctx["links"] = re.findall(r'href=["\']([^"\']+)', body) + re.findall(r'action=["\']([^"\']+)', body)
+    for fm in re.findall(r"<form[\s\S]*?</form>", body, re.I):
+        inputs = []
+        for tag in re.findall(r"<(?:input|textarea|select)[^>]*>", fm, re.I):
+            name = re.search(r"name=['\"]?([\w\[\]]+)", tag, re.I)
+            typ = re.search(r"type=['\"]?(\w+)", tag, re.I)
+            if name:                                   # type assente = 'text' (default HTML)
+                inputs.append((name.group(1), (typ.group(1).lower() if typ else "text")))
+        ctx["forms"].append({"inputs": inputs, "html": fm})
+    jsrc = re.findall(r'src=["\']([^"\']+\.js)', body)
+    for j in jsrc[:3]:
+        r = _get(urljoin(url, j))
+        if r:
+            ctx["js"] += "\n" + r[3]
+    # script inline
+    ctx["js"] += "\n" + "\n".join(re.findall(r"<script[^>]*>([\s\S]*?)</script>", body, re.I))
+    return ctx
+
+
+# ---------------------------------------------------------------- classificatore
+HIDDEN_NAMES = ("price", "prezzo", "cost", "costo", "amount", "importo", "total",
+                "saldo", "balance", "role", "ruolo", "admin", "is_admin", "qty")
+FILE_NAMES = ("page", "file", "tema", "theme", "path", "include", "doc", "view",
+              "template", "lang", "load", "read")
+
+
+def _cookie_kind(sc):
+    """Classifica un singolo header Set-Cookie. Ritorna (key_sezione, perche') o None."""
+    nameval = sc.split(";", 1)[0]
+    name, _, val = nameval.partition("=")
+    name, val = name.strip(), val.strip()
+    low = (name + val).lower()
+    if "--" in val and re.match(r"^[A-Za-z0-9%+/=_-]{8,}--[0-9a-f]{20,}$", val.replace("%2D%2D", "--")):
+        return "11c", "cookie Rack firmato (base64--hmac) -> forgia la firma"
+    if val.count(".") == 2 and val.startswith("eyJ"):
+        return "8", "JWT (eyJ.header.payload.firma)"
+    if val.count(".") >= 1 and re.match(r"^[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]{6,}", val):
+        return "11c", "cookie Flask firmato (payload.firma)"
+    # base64 -> JSON ?
+    for cand in (val, val + "=" * (-len(val) % 4)):
+        try:
+            dec = base64.b64decode(cand, validate=False).decode("utf-8", "strict")
+            if dec.startswith("{") or dec.startswith("["):
+                return "2", f"cookie base64->JSON manipolabile ({dec[:40]}...)"
+        except Exception:
+            pass
+    if val.isdigit():
+        return "2", "cookie numerico (metti valore alto/0)"
+    if any(t in low for t in ("admin", "role", "user", "auth", "is_")):
+        return "2", f"cookie di ruolo ({name})"
+    return None
+
+
+def classify(ctx):
+    """ctx -> lista findings ordinata: [(score, key, perche'), ...]. Puro, testabile."""
+    f = []          # (score, key, why)
+    body = ctx.get("body", "") or ""
+    low = body.lower()
+    js = (ctx.get("js", "") or "")
+    jlow = js.lower()
+    H = ctx.get("headers", {}) or {}
+    title = (re.search(r"<title[^>]*>([^<]*)", body, re.I) or [None, ""])[1].lower()
+    host = (urlsplit(ctx["url"]).hostname or "").split(".")[0].replace("-", " ").replace("_", " ")
+    hint = low + " | " + title + " | " + host      # testo per le keyword (nome challenge incluso)
+
+    # flag gia' nella risposta / header
+    if FLAG_RE.search(body):
+        f.append((9, "1", "la flag e' GIA' nella risposta/HTML"))
+    for k, v in H.items():
+        if k not in ("set-cookie",) and FLAG_RE.search(str(v)):
+            f.append((9, "1", f"flag in un header di risposta ({k})"))
+
+    # cookie
+    for sc in ctx.get("setcookies", []):
+        kind = _cookie_kind(sc)
+        if kind:
+            f.append((6, kind[0], f"Set-Cookie: {kind[1]}"))
+
+    # .git
+    if ctx.get("git_ref"):
+        f.append((8, "10b", "/.git/HEAD risponde -> recupera i file (anche cancellati)"))
+
+    # robots / path nascosti / pagina 'vuota'
+    if ctx.get("robots"):
+        f.append((4, "1", "robots.txt con Disallow -> path nascosti da visitare"))
+    if len(body.strip()) < 400 and not ctx.get("forms"):
+        f.append((3, "1", "pagina quasi 'vuota' -> info nascosta (header/commenti/pezzi)"))
+    if "<!--" in body:
+        f.append((2, "1", "commenti HTML presenti -> possibile info nascosta"))
+
+    # form
+    for form in ctx.get("forms", []):
+        names = [n.lower() for n, _ in form["inputs"]]
+        types = [t for _, t in form["inputs"]]
+        if "password" in types and any(t == "text" or n in ("username", "user", "email") for n, t in form["inputs"]):
+            f.append((6, "3", "form di login (user+password) -> SQLi / type-juggle"))
+            if ctx.get("source") and "==" in ctx["source"]:
+                f.append((5, "3m", "nel sorgente c'e' '==' su hash -> magic hash"))
+        if "file" in types:
+            f.append((7, "6b", "form di upload file -> web shell"))
+        if any(n in HIDDEN_NAMES for n in names) or "hidden" in types:
+            hit = [n for n in names if n in HIDDEN_NAMES]
+            f.append((6, "4", f"campi hidden sensibili {hit or '(hidden)'} -> tampering"))
+        txt = [n for n, t in form["inputs"] if t in ("text", "search", "")]
+        if len(form["inputs"]) <= 2 and txt and "password" not in types and "file" not in types:
+            f.append((3, "6", "form con un solo campo testo -> prova command injection / SSTI"))
+
+    # parametri in URL e nei link (LFI / IDOR)
+    params = dict(parse_qsl(urlsplit(ctx["url"]).query))
+    for href in ctx.get("links", []):
+        params.update(dict(parse_qsl(urlsplit(href).query)))
+    for name, val in params.items():
+        n = name.lower()
+        if n in FILE_NAMES or re.search(r"\.(php|css|html|txt|png|js)$", str(val)):
+            f.append((6, "5", f"parametro '{name}' sembra un nome file -> LFI"))
+        if n in ("id", "uid", "user", "user_id", "note", "pid", "token") and (str(val).isdigit() or n == "token"):
+            f.append((5, "10", f"parametro '{name}' per-risorsa -> IDOR / token prevedibile"))
+
+    # segnali nel JS
+    if "handler.php" in jlow or re.search(r"\$\.post\(|fetch\(['\"][^'\"]*\.php", js):
+        f.append((5, "6", "il JS chiama un endpoint tipo handler.php -> command injection"))
+    if "u2fsdgvkx1" in jlow or "cryptojs" in jlow or re.search(r"aes[._\- ]?(?:decrypt|encrypt|cbc|ecb)", jlow):
+        f.append((6, "9", "crypto nel JS (AES/CryptoJS/Salted) -> decifra lato client"))
+    if "charcodeat" in jlow:
+        f.append((3, "9", "charCodeAt nel JS (indizio debole) -> forse controllo/crypto client-side"))
+    if re.search(r"fetch\(['\"][^'\"]*/api/", js) or "/api/" in jlow:
+        f.append((5, "10", "chiamate /api/<id> nel JS -> IDOR su API"))
+    if re.search(r"[?&]token=[A-Za-z0-9+/=]{4,}", body + js):
+        f.append((4, "10", "token base64 in URL -> rigeneralo per un altro utente"))
+
+    # SSTI: input riflesso
+    for name, val in params.items():
+        if val and val in body:
+            f.append((3, "7", f"il parametro '{name}' e' riflesso in pagina -> prova SSTI/template"))
+            break
+
+    # metodo HTTP / 'Simon says'
+    if any(w in hint for w in ("simon says", "gabibbo", "fai la richiesta", "devi fare", "says:")):
+        f.append((4, "11", "la pagina 'detta' una richiesta precisa -> metodo/header HTTP"))
+    if "www-authenticate" in H:
+        f.append((3, "1", "WWW-Authenticate presente -> credenziali/metodo"))
+
+    # download lento
+    if any(w in hint for w in ("download", "premium", "slow", "lento", "gratis")):
+        f.append((3, "11b", "parla di download lento/premium -> segui la catena a velocita' piena"))
+
+    # timing / random (anche dal nome della challenge)
+    if any(w in hint for w in ("time is key", "timing", "no time", "time", "random", "casual", "seed", "rand")):
+        f.append((5, "12", "indizi di timing/random (nome/pagina) -> attacco temporale o PRNG prevedibile"))
+
+    # sorgente leggibile -> consiglio trasversale
+    if ctx.get("source"):
+        f.append((7, "src", "il SORGENTE e' leggibile: leggilo prima (sblocca la tipologia giusta)"))
+        if re.search(r"preg_replace\s*\(\s*['\"]/.*(union|select|from|flag)", ctx["source"], re.I):
+            f.append((6, "3u", "il sorgente ha una blacklist SQL (preg_replace) -> UNION annidato"))
+
+    # unisci stessi key tenendo lo score massimo + accumula le motivazioni
+    best = {}
+    for score, key, why in f:
+        if key not in best:
+            best[key] = [score, []]
+        best[key][0] = max(best[key][0], score)
+        best[key][1].append(why)
+    out = [(s, k, whys) for k, (s, whys) in best.items()]
+    out.sort(key=lambda x: -x[0])
+    return out
+
+
+# ---------------------------------------------------------------- output
+def report(ctx):
+    findings = classify(ctx)
+    print(f"\n== TRIAGE {ctx['url']}  (status {ctx.get('status')}) ==")
+    if ctx.get("source"):
+        print("  [i] sorgente esposto: leggilo (A1) prima di tutto.")
+    if not findings:
+        lbl, where = SECT["0"]
+        print("\nNessun segnale forte. Parti dal metodo generale:")
+        print(f"  -> [{lbl}]  ({where})")
+        return
+    print("\nSezioni della guida da svolgere a mano (dalla piu' probabile):")
+    for i, (score, key, whys) in enumerate(findings, 1):
+        lbl, where = SECT[key]
+        print(f"  {i}) [{lbl}]  ->  {where}")
+        for w in dict.fromkeys(whys):     # dedup mantenendo l'ordine
+            print(f"       perche': {w}")
+    print("\nSe nessuna porta alla flag: §0 metodo generale, poi le Appendici A1-A15.")
+
+
+# ---------------------------------------------------------------- self-test
+def _selftest():
+    cases = [
+        ("login", {"url": "http://x/", "status": 200, "headers": {}, "setcookies": [],
+                   "body": "<form><input name=username type=text><input name=password type=password></form>",
+                   "forms": [{"inputs": [("username", "text"), ("password", "password")], "html": ""}],
+                   "links": [], "js": "", "source": "", "git_ref": False, "robots": ""}, "3"),
+        ("cookie-json", {"url": "http://x/", "status": 200, "headers": {},
+                         "setcookies": ["session=" + base64.b64encode(b'{"is_admin":0}').decode() + "; Path=/"],
+                         "body": "ciao", "forms": [], "links": [], "js": "", "source": "", "git_ref": False, "robots": ""}, "2"),
+        ("git", {"url": "http://x/", "status": 200, "headers": {}, "setcookies": [], "body": "home",
+                 "forms": [], "links": [], "js": "", "source": "", "git_ref": True, "robots": ""}, "10b"),
+        ("upload", {"url": "http://x/", "status": 200, "headers": {}, "setcookies": [],
+                    "body": "<form><input type=file name=img></form>",
+                    "forms": [{"inputs": [("img", "file")], "html": ""}],
+                    "links": [], "js": "", "source": "", "git_ref": False, "robots": ""}, "6b"),
+        ("lfi", {"url": "http://x/?page=home.php", "status": 200, "headers": {}, "setcookies": [],
+                 "body": "x", "forms": [], "links": [], "js": "", "source": "", "git_ref": False, "robots": ""}, "5"),
+        ("aes-js", {"url": "http://x/", "status": 200, "headers": {}, "setcookies": [], "body": "x",
+                    "forms": [], "links": [], "js": "var s=CryptoJS.AES.decrypt('U2FsdGVkX1xx')", "source": "",
+                    "git_ref": False, "robots": ""}, "9"),
+        ("flag-in-body", {"url": "http://x/", "status": 200, "headers": {}, "setcookies": [],
+                          "body": "ecco flag{test}", "forms": [], "links": [], "js": "", "source": "",
+                          "git_ref": False, "robots": ""}, "1"),
+    ]
+    ok = 0
+    for name, ctx, expect_top in cases:
+        top = classify(ctx)
+        got = top[0][1] if top else None
+        assert got == expect_top, f"{name}: atteso top={expect_top}, ottenuto {got} ({top})"
+        ok += 1
+    print(f"selftest: {ok}/{len(cases)} OK")
+
+
+def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--selftest":
+        _selftest(); return
+    if len(sys.argv) != 2:
+        print(__doc__); sys.exit(1)
+    url = sys.argv[1]
+    if not url.startswith("http"):
+        url = "http://" + url
+    ctx = recon(url)
+    if not ctx:
+        print(f"[!] non raggiungibile: {url}"); sys.exit(2)
+    report(ctx)
+
+
+if __name__ == "__main__":
+    main()

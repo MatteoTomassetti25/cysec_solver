@@ -136,6 +136,17 @@ parte da una macchina intatta.
 > Gli script sono verificati per **sintassi** (`bash -n`); l'esecuzione va provata sulla VM, perché
 > tocca sudoers/GRUB/iptables che qui non si possono simulare. Per questo esiste lo snapshot.
 
+**Non sai quale numero scegliere?** Incolla il **testo della consegna**: il solver trova e genera
+lo script giusto (ricerca per parole chiave, offline e deterministica — nessuna IA).
+
+```bash
+./solver es "crea un utente che può fare cat dei log ma non è admin"
+```
+
+Stampa gli esercizi più pertinenti e genera il migliore (qui `es09`). Dalla TUI: `g`, poi al posto
+del numero **incolla la frase**. Funziona anche su consegne mai viste, perché normalizza il lessico
+(`sudoers`→sudo, `scade`→scadenza, `telnet`→servizio, `tentativi`→lockout, `porta`→firewall…).
+
 ### 0.5 Audit del sistema (read-only, stile linpeas/Lynis — zero dipendenze)
 
 `./solver audit` (o `d` nel menu HARDENING) fotografa la postura di sicurezza **senza
@@ -390,6 +401,73 @@ sudo iptables -A INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT
 
 ---
 
+## 19. Disabilitare un servizio insicuro (telnet/ftp…)
+
+Non basta fermarlo: `stop` + `disable` (no al boot) + `mask` (non riavviabile nemmeno da una
+dipendenza). Eventualmente rimuovi il pacchetto.
+
+```bash
+SVC=telnet.socket            # il servizio da spegnere
+sudo systemctl stop "$SVC"; sudo systemctl disable "$SVC"; sudo systemctl mask "$SVC"
+# opzionale: sudo apt-get purge -y telnetd
+```
+Verifica: `systemctl is-enabled "$SVC"` → `masked`/`disabled`.
+
+## 20. cron: solo utenti elencati (cron.allow)
+
+Se esiste `/etc/cron.allow`, `cron.deny` è ignorato e **solo** gli utenti in lista possono usare
+`crontab`.
+
+```bash
+printf 'root\nalice\n' | sudo tee /etc/cron.allow; sudo chmod 644 /etc/cron.allow
+sudo rm -f /etc/cron.deny
+```
+Verifica: un utente non in lista riceve `not allowed` da `crontab -e`.
+
+## 21. Rimuovere una capability pericolosa da un binario
+
+Le capabilities (es. `cap_setuid`) danno privilegi senza SUID. Elencale e toglile.
+
+```bash
+sudo getcap -r / 2>/dev/null          # trova chi ha capabilities
+sudo setcap -r /usr/bin/python3.11    # rimuove TUTTE le cap dal binario
+```
+Verifica: `getcap <bin>` non stampa più `cap_...`.
+
+## 22. File senza proprietario (nouser/nogroup) → riassegna a root
+
+File il cui UID/GID non esiste più in `/etc/passwd`/`group`: vanno riassegnati.
+
+```bash
+sudo find / -xdev \( -nouser -o -nogroup \) -not -path '/proc/*' 2>/dev/null | \
+  while IFS= read -r f; do sudo chown root:root "$f"; done
+```
+Verifica: la stessa `find` non trova più nulla.
+
+## 23. Togliere un utente da un gruppo privilegiato (docker/sudo)
+
+Appartenere a `docker` = root sull'host (vedi §11); `sudo`/`adm` sono altrettanto sensibili.
+
+```bash
+sudo gpasswd -d alice docker      # oppure: sudo deluser alice docker
+```
+Verifica: `id -nG alice` non contiene più `docker`.
+
+## 24. Lockout dopo N accessi falliti (pam_faillock)
+
+> `pam_tally2` è **rimosso** in Debian 12/13: si usa `pam_faillock`.
+
+```bash
+# /etc/security/faillock.conf
+deny = 5
+unlock_time = 900
+# abilita il modulo nei PAM di autenticazione:
+sudo pam-auth-update --enable faillock faillock_notify
+```
+Verifica: `faillock --user alice` mostra i tentativi; dopo 5 fallimenti l'account è bloccato 900s.
+
+---
+
 ### Promemoria d'esame
 - sudoers → sempre `visudo`, path assoluti (`which`), `sudo -l` per verificare.
 - Permessi: `-4000` SUID, `-2000` SGID, `-0002` world-writable, `-1000` sticky.
@@ -397,9 +475,9 @@ sudo iptables -A INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT
 - `chage -M` password, `chage -E`/`usermod -e` account.
 - Dopo ogni modifica: una verifica concreta (comando che deve riuscire + uno che deve fallire).
 
-## Scenari hardening non previsti dai 18 → `./solver scenari`
+## Scenari hardening non previsti dai 24 → `./solver scenari`
 
-Se l'esercizio non è tra i 18, genera uno **scheletro guidato** (stessa struttura: PARAMETRI →
+Se l'esercizio non è tra i 24, genera uno **scheletro guidato** (stessa struttura: PARAMETRI →
 AZIONE → `[VERIFICA]` con `[OK]`/`[KO]`) e lo completi. Da TUI: menu → **3** (SCENARI); da shell
 `./solver scenari <n>`. Lo **scheletro generico** (#9) va bene per *qualunque* consegna nuova; gli
 altri sono pronti all'uso:
